@@ -421,6 +421,7 @@ local PROFILE_QOL_GENERAL_KEYS = {
     "disableScrollingCombatText",
     "showOptionTooltips",
     "optionsMotion",
+    "optionsFont",
     "optionsNavigationDocked",
     "autoInsertKey",
     "closeBagsOnKeystoneInsert",

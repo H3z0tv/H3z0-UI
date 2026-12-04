@@ -208,6 +208,7 @@ local function Build()
     local cfg = Settings()
     local interaction
     win = CreateFrame("Frame", "H3z0UI_AltsWindow", UIParent)
+    if ns.H3z0Motion then ns.H3z0Motion.WatchWindow(win) end
     win:SetSize((cfg and cfg.width) or 920, (cfg and cfg.height) or 540)
     win:SetPoint((cfg and cfg.point) or "CENTER", UIParent,
         (cfg and (cfg.relativePoint or cfg.point)) or "CENTER",

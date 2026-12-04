@@ -351,13 +351,21 @@ function Core:EnsureMainPowerBar(f)
     end
 end
 
+-- How far under the player frame's outline the shift icons hang. The Modern v3 (Box) frame
+-- keeps its combo points and level there, so the icons go a bit lower under it.
+function Core:IconDrop(f)
+    local d = self.db.spacing or 2
+    if f and f.h3zNoSubBars then d = d + 20 end
+    return d
+end
+
 function Core:Place()
     local frame, db = self.frame, self.db
     frame:ClearAllPoints()
     local f = self:EmbedFrame()
     if f then
         -- shift icons under the frame's outline (the frame plus the bars' tray)
-        frame:SetPoint("TOPLEFT", f.h3zShape or f, "BOTTOMLEFT", 0, -(db.spacing or 2))
+        frame:SetPoint("TOPLEFT", f.h3zShape or f, "BOTTOMLEFT", 0, -self:IconDrop(f))
         return
     end
     if db.attached or not db.freeX then
@@ -384,12 +392,14 @@ function Core:Relayout()
     local shown = self:Shown()
     local f = self:EmbedFrame()
     if f then
+        -- the Modern v3 (Box) player frame keeps no extra bars: only the shift icons stay
+        if f.h3zNoSubBars then shown = {} end
         self:EnsureMainPowerBar(f)
         self:Embed(f, shown)
         local _, hasIcons = Bars.Layout(self.frame, self.db, shown, self:ShiftIcons(), true)
         -- the icons hang under the outline, which just changed height
         self.frame:ClearAllPoints()
-        self.frame:SetPoint("TOPLEFT", f.h3zShape or f, "BOTTOMLEFT", 0, -(self.db.spacing or 2))
+        self.frame:SetPoint("TOPLEFT", f.h3zShape or f, "BOTTOMLEFT", 0, -self:IconDrop(f))
         self.frame:SetShown(hasIcons or not self.db.locked)
         self.frame.mover:SetShown(not self.db.locked)
         self.frame:EnableMouse(not self.db.locked)

@@ -2786,7 +2786,7 @@ do
         if not um then return end
 
         local DISPLAY_ELEMENTS = {
-            { key = "objectiveTracker", label = ns.L["Objective Tracker"], frame = "ObjectiveTrackerFrame", order = 2 },
+            { key = "objectiveTracker", label = "Quest Log", frame = "ObjectiveTrackerFrame", order = 2 },
             { key = "topCenterWidgets", label = ns.L["Top Center Widgets"], frame = "UIWidgetTopCenterContainerFrame", order = 14, minWidth = 160, minHeight = 24 },
             { key = "belowMinimapWidgets", label = ns.L["Below Minimap Widgets"], frame = "UIWidgetBelowMinimapContainerFrame", order = 15, minWidth = 180, minHeight = 24 },
             { key = "extraActionButton", label = ns.L["Extra Ability"],   frame = "ExtraActionBarFrame", holder = "H3z0UI_extraActionButtonHolder", order = 5 },

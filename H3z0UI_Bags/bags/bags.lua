@@ -35,9 +35,16 @@ local UI_EVENTS = {
     "ADDON_LOADED",
 }
 
+-- Bags > General > Bags Version: "legacy" (these windows) or "modern" (modern\, the default)
+local function IsModern()
+    local s = GetSettings()
+    return s and (s.version or "modern") == "modern"
+end
+Bags.IsModern = IsModern
+
 local function IsEnabled()
     local s = GetSettings()
-    return (s and s.enabled) and true or false
+    return (s and s.enabled and not IsModern()) and true or false
 end
 
 local function StartUI()
@@ -155,6 +162,9 @@ end)
 local function Refresh()
     if not started then return end
     if IsEnabled() then StartUI() else StopUI() end
+    -- the Modern bags follow the same switch (on only when the Modern version is picked)
+    local MB = ns.ModernBagsBridge
+    if MB and MB.Apply then pcall(MB.Apply) end
     if uiActive then
         if Bags.BagWindow.OnProfileChanged then Bags.BagWindow.OnProfileChanged() end
         if Bags.BankWindow.OnProfileChanged then Bags.BankWindow.OnProfileChanged() end
@@ -174,17 +184,25 @@ BINDING_NAME_H3z0UI_BAGS_SEARCH_EVERYWHERE = ns.L["Search Everywhere"]
 BINDING_NAME_H3z0UI_BAGS_TOGGLE_BANK = ns.L["Toggle Bank (cached anywhere)"]
 BINDING_NAME_H3z0UI_BAGS_TOGGLE_GUILD = ns.L["Toggle Guild Bank (cached anywhere)"]
 
+local function Modern() local MB = ns.ModernBagsBridge return MB and MB.IsLive() and MB end
+
 function H3z0UI_BagsToggle()
+    local MB = Modern()
+    if MB then MB.Toggle() return end
     if not Bags.IsActive() then return end
     Bags.BagWindow.Toggle()
 end
 
 function H3z0UI_BagsSearchEverywhere()
+    local MB = Modern()
+    if MB then MB.Toggle() return end
     if not Bags.IsActive() then return end
     Bags.SearchWindow.Toggle()
 end
 
 function H3z0UI_BagsToggleBank()
+    local MB = Modern()
+    if MB then MB.ShowBank() return end
     if not Bags.IsActive() then return end
     if Bags.BankWindow.IsShown() then
         Bags.BankWindow.Hide()
@@ -210,6 +228,11 @@ end
 SLASH_H3z0UIBAGS1 = "/h3z0uibags"
 SlashCmdList["H3z0UIBAGS"] = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+    local MB = Modern()
+    if MB then
+        if msg == "bank" then MB.ShowBank() else MB.Toggle() end
+        return
+    end
     if not Bags.IsActive() then
         print("|cff00ff00H3z0UI:|r the Bags module is disabled (Options → Modules).")
         return

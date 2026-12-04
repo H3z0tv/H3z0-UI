@@ -212,10 +212,15 @@ local function WantsHidden()
     return ib ~= nil and ib.enabled ~= false and ib.h3zHideBlizzardMenus ~= false
 end
 
--- the Top Dock's icons replace the micro menu too (the bag bar stays, the Top Dock has no bag button)
+-- the Top Dock's icons replace the micro menu too, and its Hide Bag Bar option takes the bag bar away
 local function DockWantsMicroMenuHidden()
     local dock = ns.H3z0Dock
     return dock ~= nil and dock.WantsMenusHidden ~= nil and dock.WantsMenusHidden() == true
+end
+
+local function DockWantsBagsHidden()
+    local dock = ns.H3z0Dock
+    return dock ~= nil and dock.WantsBagsHidden ~= nil and dock.WantsBagsHidden() == true
 end
 
 -- Blizzard's micro menu and bag bar are parked on a hidden frame while the
@@ -266,7 +271,7 @@ function BB.ApplyMenus()
     local ib = InfoBarDB()
     if not ib then return end
     local wantBar = WantsHidden()
-    local want = { microbar = wantBar or DockWantsMicroMenuHidden(), bags = wantBar }
+    local want = { microbar = wantBar or DockWantsMicroMenuHidden(), bags = wantBar or DockWantsBagsHidden() }
     SwitchOwnedBars(ib, want)
     for _, name in ipairs(FRAME_NAMES) do
         local frame = _G[name]

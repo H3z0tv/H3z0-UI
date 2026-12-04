@@ -689,7 +689,10 @@ FadeHideEffects = function(button, state)
             end)
         end
 
-        if cooldown:IsShown() then
+        -- (Midnight: the shown state can be a secret value; then it is taken as shown)
+        local okShown, cdShown = pcall(cooldown.IsShown, cooldown)
+        local cdSecret = okShown and issecretvalue and issecretvalue(cdShown)
+        if cdSecret or (okShown and cdShown) then
             state._fhCooldownFrameShown = true
             cooldown:Hide()
         end

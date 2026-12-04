@@ -276,6 +276,7 @@ function Chassis.CreateWindow(opts)
         return windows[opts.name]
     end
     local win = CreateFrame("Frame", opts.name, UIParent)
+    if ns.H3z0Motion then ns.H3z0Motion.WatchWindow(win) end
     win:SetFrameStrata("HIGH")
     win:SetToplevel(true)
     win:SetMovable(true)

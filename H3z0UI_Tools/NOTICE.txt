@@ -1,0 +1,25 @@
+H3z0 UI Tools
+
+Gear Lens (gearlens\), Gold Desk (golddesk\), Roster (roster\), Pathfinder (pathfinder\) and the parts of
+core\ they run on (all but tools_core.lua) are adapted from the Stormcall addon suite for WoW Forever,
+released under the GNU General Public License v3.0, and are used here under the same licence. Changes for
+H3z0 UI: new names, a small core (core\tools_core.lua, bridge.lua, the _begin.lua files) that runs them
+inside H3z0 UI's settings, profiles, options menu and /h3z0ui command, a window per tool, on/off switches,
+and defaults that leave H3z0 UI's own quest automation, junk selling and repairs in charge.
+
+Pathfinder's guides (pathfinder\Guides\Polestar_Alliance.lua, Polestar_Horde.lua, Polestar_Neutral.lua,
+Polestar_Classes.lua and ClassQuestsPolestar.lua) are converted from Polestar 0.4.4.2
+(https://github.com/fitzforge/polestar), Copyright (c) 2026 The Polestar authors, released under the GNU
+General Public License, version 3, and used here under the same licence. The guide data's own notices
+(the reference data the guides were filled in from) are in pathfinder\Guides\POLESTAR-DATA-NOTICES.txt.
+
+core\EraFrames.lua holds Polestar 0.4.4.2's older-map frames (GPL-3.0). Pathfinder's quest places on WoW: Forever come from the
+H3z0UI_QuestData addon (Polestar's quest database; see its NOTICE.txt).
+
+Pathfinder's trip planner (pathfinder\Trip.lua and pathfinder\TravelData.lua, WoW: Forever only) is adapted from Polestar 0.4.4.2's
+Nav/Travel.lua and Nav/TravelData.lua (https://github.com/fitzforge/polestar), released under the GNU General Public License
+version 3 or later. Polestar's travel planner is adapted from Shortest Path Forever, Copyright (C) 2026 Cillian Berragan,
+GPL-3.0-or-later, used in Polestar with permission. The travel data was built by Polestar from the game's client tables,
+CMaNGOS classic-db and pfQuest (MIT). These files are distributed under the GNU General Public License version 3 or later.
+The walks between zones in pathfinder\TravelData.lua (zone frames and crossings) come through Polestar from Carbonite
+(https://github.com/IrcDirk/Carbonite-Classic, Carbonite/Data/classic/ZoneConnections.lua), GPL-3.0.

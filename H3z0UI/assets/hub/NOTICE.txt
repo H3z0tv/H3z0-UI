@@ -1,0 +1,9 @@
+H3_*.tga: H3z0 UI's own window background art.
+
+The other .tga textures in this folder (panel and plate shapes, washes, icons,
+masks) come from the Stormcall addon for WoW Forever, released under the GNU
+General Public License v3.0, and are used here under the same licence.
+
+Barlow-*.ttf: Barlow, Copyright 2017 The Barlow Project Authors
+(https://github.com/jpt/barlow), SIL Open Font License 1.1 (see OFL-Barlow.txt).
+This is a modified version (digits remapped to tabular forms); no Reserved Font Name.

@@ -372,6 +372,8 @@ end
 local function VersionText(f)
     local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
     local v = get and get("H3z0UI", "Version") or ""
+    local b = get and get("H3z0UI", "X-Build") or ""
+    if b ~= "" then v = v .. " build " .. b end
     f.version:ClearAllPoints()
     f.version:SetPoint("TOP", f.logo, "BOTTOM", 0, -45)
     f.version:SetText("H3z0 UI " .. (v or ""))

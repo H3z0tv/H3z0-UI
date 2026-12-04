@@ -232,6 +232,7 @@ local function LayoutElement(host, pool, poolCursor, element, resolve, opts)
     for i = 1, count do
         poolCursor = poolCursor + 1
         local f = AcquireIcon(host, pool, poolCursor, p, not isSwatch)
+        f._h3zElement = element   -- H3z0 UI: lets a preview editor move this aura group
         f:SetSize(w, h)
         if isSwatch then
             f._tex:SetTexCoord(0, 1, 0, 1)

@@ -360,6 +360,10 @@ end
 -- summary on the right
 ---------------------------------------------------------------------------
 local function AverageItemLevel()
+    if ns.H3z0ItemLevel and unit then
+        local ok, v = pcall(ns.H3z0ItemLevel, unit)
+        if ok and type(v) == "number" and v > 0 then return v end
+    end
     if MIDNIGHT and C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel then
         local ok, v = pcall(C_PaperDollInfo.GetInspectItemLevel, unit)
         if ok and type(v) == "number" and not IsSecret(v) and v > 0 then return v end
@@ -509,10 +513,19 @@ local function Build()
     -- Midnight: part of the game's inspect window, so the game shows and hides it (with its secure
     -- tab buttons) and no addon code has to; placed once, visible while the game's window is see-through
     win = CreateFrame("Frame", "H3z0UI_InspectWindow", MIDNIGHT and InspectFrame or UIParent)
+    -- hidden before its OnHide is set: a new frame starts shown, and hiding it later ran that
+    -- OnHide, which closed the game's inspect window on the first Inspect of a session (the
+    -- one-frame flash that needed a second click)
+    if LEGACY then win:Hide() end
     -- Escape closes it, and however it closes, the game's inspect window closes with it
-    if LEGACY and type(UISpecialFrames) == "table" then tinsert(UISpecialFrames, "H3z0UI_InspectWindow") end
+    if LEGACY and type(UISpecialFrames) == "table" then
+        local listed = false
+        for _, n in ipairs(UISpecialFrames) do if n == "H3z0UI_InspectWindow" then listed = true break end end
+        if not listed then tinsert(UISpecialFrames, "H3z0UI_InspectWindow") end
+    end
     win:SetScript("OnHide", function()
         if MIDNIGHT then return end   -- Midnight: Escape and the X close the game's window the game's way
+        if IW.showing then return end -- being opened right now: never close the game's window then
         local g = InspectFrame
         if g and g:IsShown() then
             IW.closedByUs = true
@@ -1154,6 +1167,7 @@ local function Unpark()
     if not parked or not g or InCombatLockdown() then return end
     g:SetParent(oldParent or UIParent)
     parked = false
+    if g.h3zSeeThrough then g.h3zSeeThrough = nil g:SetAlpha(1) end
     if SetUIPanelAttribute then pcall(SetUIPanelAttribute, g, "width", math.floor((g:GetWidth() or 384) + 0.5)) end
 end
 
@@ -1220,6 +1234,7 @@ local function RunGameClose()
 end
 
 local function ShowOurs()
+    IW.showing = true
     HoldGameEvents()
     Build()
     win:ClearAllPoints()
@@ -1234,9 +1249,12 @@ local function ShowOurs()
         win:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 20, -104)
     end
     win:Show()
+    IW.showing = nil
     for _, e in ipairs(EVENTS) do pcall(ev.RegisterEvent, ev, e) end
     UpdateModel()
     IW.UpdateAll()
+    -- the gear may not be there yet (first Inspect): the window stays open and fills in when
+    -- INSPECT_READY comes for this player
     -- item names arrive a moment later the first time
     C_Timer.After(0.4, Queue)
     C_Timer.After(1.2, Queue)
@@ -1322,12 +1340,14 @@ local function MidnightTick()
     end
 end
 
+local Tick
 local watcher = CreateFrame("Frame")
-watcher:SetScript("OnUpdate", function()
+Tick = function()
     local g = InspectFrame
     if not g then return end
     if MIDNIGHT then return MidnightTick() end
     if not Enabled() then
+        if g.h3zSeeThrough then g.h3zSeeThrough = nil g:SetAlpha(1) end
         if parked or (win and win:IsShown()) then HideOurs() Unpark() end
         if next(heldEvents) then GiveGameEvents() end
         return
@@ -1379,6 +1399,35 @@ watcher:SetScript("OnUpdate", function()
         -- closed: the game's window goes back to its usual place, so the next Inspect opens it the
         -- normal way (a parked, closed window did not open again for the next player)
         if parked and (MIDNIGHT or not InCombatLockdown()) then Unpark() end
+    end
+end
+watcher:SetScript("OnUpdate", function() Tick() end)
+
+-- No flash of the game's window: the moment it shows (right-click > Inspect, /inspect, or
+-- InspectUnit from any addon - they all open it), it is made see-through and swapped for ours
+-- in the same frame, instead of on the next frame. In combat the game's window is left as it is
+-- (it can't be moved out of sight then).
+local function HookGameWindow()
+    local g = InspectFrame
+    if LEGACY and g and not g.h3zIWShowHook then
+        g.h3zIWShowHook = true
+        g:HookScript("OnShow", function(self)
+            if not Enabled() or InCombatLockdown() then return end
+            if not parked then
+                self.h3zSeeThrough = true
+                self:SetAlpha(0)
+            end
+            pcall(Tick)
+        end)
+    end
+end
+local hookEv = CreateFrame("Frame")
+hookEv:RegisterEvent("ADDON_LOADED")
+hookEv:RegisterEvent("PLAYER_LOGIN")
+hookEv:SetScript("OnEvent", function(self, _, name)
+    if name == "Blizzard_InspectUI" or InspectFrame then
+        HookGameWindow()
+        if InspectFrame and InspectFrame.h3zIWShowHook then self:UnregisterAllEvents() end
     end
 end)
 

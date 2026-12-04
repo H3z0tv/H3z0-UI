@@ -1,0 +1,6 @@
+H3z0 UI Quest Data
+
+The quest, NPC, object and item records (Quests.lua, Npcs.lua, Objects.lua, Items.lua) are Polestar 0.4.4.2's quest database
+(https://github.com/fitzforge/polestar), Copyright (c) 2026 The Polestar authors, released under the GNU General Public
+License, version 3, and used here under the same licence. The reference data they were built from keeps its own notices:
+see LICENSE-DATA.txt. The reader (QuestDB.lua) is adapted from Polestar's Core/LuaChunks.lua and Quests/QuestDB.lua (GPL-3.0).

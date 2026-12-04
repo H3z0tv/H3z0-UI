@@ -6,7 +6,8 @@
 ## AddonCompartmentFuncOnLeave: H3z0UI_CompartmentOnLeave
 ## Notes: Comprehensive UI customization addon
 ## Author: H3z0
-## Version: 0.28.5
+## Version: 0.30.0
+## X-Build: 54
 ## Category: User Interface
 ## SavedVariables: H3z0UIDB, H3z0UI_StorageDB
 ## LoadSavedVariablesFirst: 1
@@ -64,6 +65,7 @@ libs\LibRangeCheck-3.0\LibRangeCheck-3.0.lua
 
 # == addon init ==
 init.lua
+whatis.lua
 
 # == localization (must precede any string consumer) ==
 core\locale\enUS.lua
@@ -143,6 +145,7 @@ core\h3z\editmode_share.lua
 core\h3z\blizz_layout.lua
 core\classification.lua
 core\uikit.lua
+core\motion_game.lua
 core\settings\util.lua
 core\settings\search_route.lua
 core\settings_builders.lua

@@ -98,12 +98,16 @@ local function AddGroup(container, key, filter, layoutIndex, candidate)
     return pcall(container.AddAuraGroup, container, key, filter, options)
 end
 
-local function Build(p)
+-- One aura container with its holder ("anchor"), made without a plate. Containers are
+-- made ahead of time, out of combat (see the stock below): a plate that first shows up
+-- in combat takes a ready one instead of making it then (which some game builds refuse,
+-- and then the icons fell back to the old row that can't read auras in dungeons).
+local function BuildBundle()
     if not AC.Supported() then return nil end
     local AF, FS = AuraUtil.AuraFilters, AuraUtil.CreateFilterString
-    local anchor = CreateFrame("Frame", nil, p)
+    local okA, anchor = pcall(CreateFrame, "Frame", nil, UIParent)
+    if not okA or not anchor then return nil end
     anchor:SetSize(MAXN * BASE + (MAXN - 1) * GAP, BASE + 4)
-    anchor:SetFrameLevel((p:GetFrameLevel() or 1) + 12)
     anchor:Hide()
     local ok, container = pcall(CreateFrame, "AuraContainer", nil, anchor, "CustomAuraContainerTemplate")
     if not ok or not container then anchor:Hide() return nil end
@@ -119,6 +123,86 @@ local function Build(p)
     local okSteal = AddGroup(container, "Dispel", helpful, 2, { isStealable = true })
     if not okMine then anchor:Hide() return nil end
     return { anchor = anchor, container = container, hasDispel = okSteal and true or false }
+end
+
+---------------------------------------------------------------------------
+-- The stock of ready containers: 16 after login, topped up to 25 when you enter a
+-- dungeon, raid or scenario, and refilled after combat when a fight used them up.
+-- Built a few per frame so nothing stutters.
+---------------------------------------------------------------------------
+local stock = {}
+local STOCK_WORLD, STOCK_INSTANCE = 16, 25
+local stockWant, stockTicker = 0, nil
+
+local function PlatesInUse()
+    local s = Settings()
+    if not s or not s.enabled or s.auras == "off" then return false end
+    if NP.Standby and NP.Standby() then return false end
+    return true
+end
+
+local function FillStock(want)
+    if want > stockWant then stockWant = want end
+    if stockTicker or InCombatLockdown() or not PlatesInUse() or not AC.Supported() then return end
+    if #stock >= stockWant then return end
+    stockTicker = C_Timer.NewTicker(0.05, function(t)
+        if InCombatLockdown() or #stock >= stockWant then
+            t:Cancel(); stockTicker = nil
+            return
+        end
+        for _ = 1, 2 do
+            if #stock >= stockWant then break end
+            local ok, set = pcall(BuildBundle)
+            if ok and set then
+                stock[#stock + 1] = set
+            else
+                t:Cancel(); stockTicker = nil   -- the game refuses for now: try again later
+                return
+            end
+        end
+    end)
+end
+
+local function InGroupInstance()
+    local ok, inInst, kind = pcall(IsInInstance)
+    if not ok or (issecretvalue and (issecretvalue(inInst) or issecretvalue(kind))) then return false end
+    return inInst and (kind == "party" or kind == "raid" or kind == "scenario") or false
+end
+
+local stockEv = CreateFrame("Frame")
+stockEv:RegisterEvent("PLAYER_LOGIN")
+stockEv:RegisterEvent("PLAYER_ENTERING_WORLD")
+stockEv:RegisterEvent("PLAYER_REGEN_ENABLED")
+stockEv:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGIN" then
+        C_Timer.After(3, function() FillStock(STOCK_WORLD) end)
+    elseif event == "PLAYER_ENTERING_WORLD" then
+        C_Timer.After(1, function()
+            stockWant = InGroupInstance() and STOCK_INSTANCE or STOCK_WORLD
+            FillStock(stockWant)
+        end)
+    else
+        FillStock(stockWant)
+    end
+end)
+
+function AC.StockCount() return #stock, stockWant end
+
+-- a container for this plate: from the stock, else made now; it stays with the plate
+-- frame (plate frames are reused, so it is used again by the next unit)
+local function Build(p)
+    local set = table.remove(stock)
+    if not set then
+        local ok, made = pcall(BuildBundle)
+        set = ok and made or nil
+        -- the stock ran dry: refill it after the fight
+        stockWant = math.max(stockWant, STOCK_WORLD)
+    end
+    if not set then return nil end
+    local okP = pcall(set.anchor.SetParent, set.anchor, p)
+    if not okP then stock[#stock + 1] = set return nil end
+    set.anchor:SetFrameLevel((p:GetFrameLevel() or 1) + 12)
+    return set
 end
 
 local function GroupEnabled(container, key, on)
@@ -173,12 +257,15 @@ function AC.Apply(p, s)
     SetFlow(container, maxN)
     anchor:SetSize(maxN * BASE + (maxN - 1) * GAP, BASE + 4)
     pcall(anchor.SetScale, anchor, scale)
-    -- above the name when the name sits above the bar, else just above the bar
+    -- above the name when the name sits above the bar, else just above the bar.
+    -- The height comes from the settings: in dungeons the name is hidden from addons
+    -- and its measured height can't be used, which put the icons in the wrong place.
     local lift = 4
     if p.name and p.name:IsShown() then
-        local h = p.name.GetStringHeight and p.name:GetStringHeight() or 12
-        if type(h) == "number" and h > 0 and h < 60 then lift = h + 6 end
+        lift = (tonumber(s.nameGap) or 3) + (tonumber(s.nameSize) or 11) + 5
     end
+    -- your class resource pips sit between the name and the icons (target plate only)
+    if NP.PipPush then lift = lift + (NP.PipPush(p) or 0) end
     anchor:ClearAllPoints()
     anchor:SetPoint("BOTTOMLEFT", p.border, "TOPLEFT", ox / scale, (lift + oy) / scale)
 

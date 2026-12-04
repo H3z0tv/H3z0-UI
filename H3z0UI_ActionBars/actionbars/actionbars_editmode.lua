@@ -161,12 +161,46 @@ function BuildPagingCondition()
     for i = 4, 1, -1 do
         table.insert(parts, "[bonusbar:" .. i .. "] " .. (6 + i))
     end
-    for i = 6, 2, -1 do
-        table.insert(parts, "[bar:" .. i .. "] " .. i)
+    -- action bar pages (Shift+1..6, Shift+mouse wheel, the page arrows) only when asked for:
+    -- page 4 puts the buttons of Bar 5 on Bar 1 and page 3 / 5 / 6 the ones of other bars,
+    -- which looks like Bar 1 turned into another bar
+    local g = GetGlobalSettings and GetGlobalSettings()
+    if g and g.allowBarPaging == true then
+        for i = 6, 2, -1 do
+            table.insert(parts, "[bar:" .. i .. "] " .. i)
+        end
     end
     table.insert(parts, "1")
     return table.concat(parts, "; ")
 end
+
+local bar1PagingContainer
+-- builds the page rule again (after the setting changed); waits for the end of combat
+function ApplyBar1PagingDriver()
+    local container = bar1PagingContainer
+    if not container then return end
+    if InCombatLockdown() then
+        if not ApplyBar1PagingDriverQueued then
+            ApplyBar1PagingDriverQueued = true
+            local f = CreateFrame("Frame")
+            f:RegisterEvent("PLAYER_REGEN_ENABLED")
+            f:SetScript("OnEvent", function(self)
+                self:UnregisterAllEvents()
+                ApplyBar1PagingDriverQueued = false
+                ApplyBar1PagingDriver()
+            end)
+        end
+        return
+    end
+    RegisterStateDriver(container, "page", BuildPagingCondition())
+    local g = GetGlobalSettings and GetGlobalSettings()
+    -- paging off: the game's own page goes back to 1 too
+    if not (g and g.allowBarPaging == true) and GetActionBarPage and ChangeActionBarPage
+        and GetActionBarPage() ~= 1 then
+        pcall(ChangeActionBarPage, 1)
+    end
+end
+_G.H3z0UI_ApplyBar1Paging = function() ApplyBar1PagingDriver() end
 
 bar1PagingInitialized = false
 
@@ -174,6 +208,7 @@ function SetupBar1Paging(container)
     if bar1PagingInitialized then return end
     bar1PagingInitialized = true
 
+    bar1PagingContainer = container
     container:Execute([[self:SetAttribute("h3z0ui-action-page", 1)]])
     container:SetAttribute("_onstate-page", [[
         local page = newstate

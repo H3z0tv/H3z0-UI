@@ -179,7 +179,7 @@ local function Fonts()
     return list
 end
 
-local LOOK_NAMES = { classic = "Legacy", modern = "Modern", v2 = "Modern v2", v3 = "Modern v3" }
+local LOOK_NAMES = { classic = "Legacy", modern = "Modern", v2 = "Modern v2", v3 = "Modern v3", v4 = "Modern v4" }
 
 -- Apply a version everywhere; afterApply runs first (a page redraws itself with the new version)
 local function ChangeLook(value, afterApply)
@@ -216,7 +216,7 @@ local function BuildLookInto(holder, firstBuild)
     local looks = {}
     for _, o in ipairs((Setup and Setup.LOOKS) or {}) do looks[#looks + 1] = { value = o.value, text = o.label } end
     if #looks == 0 then
-        looks = { { value = "classic", text = "Legacy" }, { value = "modern", text = "Modern" }, { value = "v2", text = "Modern v2" }, { value = "v3", text = "Modern v3" } }
+        looks = { { value = "classic", text = "Legacy" }, { value = "modern", text = "Modern" }, { value = "v2", text = "Modern v2" }, { value = "v3", text = "Modern v3" }, { value = "v4", text = "Modern v4" } }
     end
     b.Drop("UI Version", looks, "look", uiState, function(value)
         ChangeLook(value or uiState.look)
@@ -310,7 +310,7 @@ local function BuildLookInto(holder, firstBuild)
     end
 
     b.Section("Unit Frames")
-    b.Info("The unit frame settings of this version (portrait, bar height, border" .. (look == "v3" and ", badge, execute line" or "") .. ") are in Unit Frames > Version Settings. That page shows only the version in use.", 34)
+    b.Info("The unit frame settings of this version (portrait, bar height, border" .. (look == "v3" and ", badge, execute line" or "") .. (look == "v4" and ", shape, health text" or "") .. ") are in Unit Frames > Version Settings. That page shows only the version in use.", 34)
 
     if look == "classic" then
         b.Section("Legacy")
@@ -406,24 +406,89 @@ local function AddFrameStyleControls(b, look)
     b.Check("Use on Target", "target", o, RefreshAllLook)
     b.Check("Use on Focus", "focus", o, RefreshAllLook)
     b.Slider("Frame Height (0 = your own)", 0, 60, 1, "height", o, RefreshAllLook)
-    b.Slider("Portrait Size (0 = fit the frame)", 0, 90, 1, "pSize", o, RefreshAllLook)
-    b.Slider("Portrait Border Thickness", 0, 6, 1, "ringThickness", o, RefreshAllLook)
-    b.Check("Class / Reaction Colored Border", "classRing", o, RefreshAllLook)
-    b.Check("Name on Top", "nameAbove", o, RefreshAllLook)
+    if look ~= "v3" and look ~= "v4" then
+        b.Slider("Portrait Size (0 = fit the frame)", 0, 90, 1, "pSize", o, RefreshAllLook)
+        b.Slider("Portrait Border Thickness", 0, 6, 1, "ringThickness", o, RefreshAllLook)
+        b.Check("Class / Reaction Colored Border", "classRing", o, RefreshAllLook)
+        b.Check("Name on Top", "nameAbove", o, RefreshAllLook)
+    end
     b.Check("Pet Bar Under the Player", "dockPet", o, RefreshAllLook)
 
+    if look == "v4" then
+        b.Section("Modern v4 Slab Look")
+        b.Info("One cut-corner slab holds the health bar and a thin power strip. The name sits over the bar, the level at its end, the health readout inside it. The portrait has the same shape and can show your shapeshift form (Unit Frames > Player).", 46)
+        b.Drop("Shape", {
+            { value = "chamfer", text = "Cut corners" },
+            { value = "sharp", text = "Deep cut corners" },
+            { value = "slant", text = "Slanted ends" },
+            { value = "square", text = "Square" },
+        }, "shape", o, RefreshAllLook)
+        b.Drop("Portrait", {
+            { value = "face", text = "Character portrait" },
+            { value = "class", text = "Class icon (players)" },
+            { value = "none", text = "No portrait" },
+        }, "portrait", o, RefreshAllLook)
+        b.Slider("Portrait Size (0 = frame height)", 0, 90, 1, "pSize", o, RefreshAllLook)
+        b.Slider("Gap Between Portrait and Bar", 0, 12, 1, "pGap", o, RefreshAllLook)
+        b.Slider("Portrait Border Thickness", 0, 4, 1, "ringThickness", o, RefreshAllLook)
+        b.Check("Class / Reaction Colored Portrait Border", "classRing", o, RefreshAllLook)
+        b.Drop("Health Text", {
+            { value = "both", text = "Value and percent" },
+            { value = "percent", text = "Percent" },
+            { value = "value", text = "Value" },
+            { value = "none", text = "None" },
+        }, "hpText", o, RefreshAllLook)
+        b.Check("Power Strip Under the Health Bar", "powerStrip", o, RefreshAllLook)
+        b.Check("Power Number on the Strip", "powerText", o, RefreshAllLook)
+        b.Slider("Text Size", 8, 18, 1, "textSize", o, RefreshAllLook)
+        b.Check("Slab Font (off = the H3z0 UI font)", "barlow", o, RefreshAllLook)
+        b.Check("Flat Fill (off = your bar texture)", "flatFill", o, RefreshAllLook)
+        b.Check("Black Edge Round the Slab", "border", o, RefreshAllLook)
+        b.Check("Level Over the Bar's End", "showLevel", o, RefreshAllLook)
+        b.Check("Level in Difficulty Colour", "levelColor", o, RefreshAllLook)
+        b.Check("Name in Class / Reaction Colour", "nameClass", o, RefreshAllLook)
+        b.Check("Rank Notch (gold elite, silver rare)", "rankNotch", o, RefreshAllLook)
+        b.Check("Elite and Rare Portrait Border", "rankRing", o, RefreshAllLook)
+        b.Info("Enemy portraits get a thicker border in their rank's colour: gold for elite and boss, silver for rare, silver and gold for rare elite.", 34)
+        b.Check("Extra Bars Under Your Frame (druid mana while shifted ...)", "subBars", o, RefreshAllLook)
+        if _G.H3z0UI_ComboPointsSettings then
+            local cp = _G.H3z0UI_ComboPointsSettings()
+            local function Rf() if _G.H3z0UI_RefreshComboPoints then _G.H3z0UI_RefreshComboPoints() end end
+            local where = setmetatable({}, {
+                __index = function(_, k) if k == "where" then return cp.enabled and (cp.anchor or "player") or "off" end end,
+                __newindex = function(_, k, v)
+                    if k ~= "where" then return end
+                    if v == "off" then cp.enabled = false else cp.enabled = true; cp.anchor = v end
+                end,
+            })
+            b.Drop("Combo Points (rogues, druids in cat form)", {
+                { value = "target", text = "Under your target's frame" },
+                { value = "player", text = "Under your player frame" },
+                { value = "free", text = "Where you drag them" },
+                { value = "off", text = "Off" },
+            }, "where", where, Rf)
+            b.Check("Unlock Combo Points to Move", "unlocked", cp, Rf)
+            b.Info("Where you drag them: tick Unlock, drag the circles anywhere, then untick it. Size, gap and distance: H3z0 Features > Extras > Combo Points. The pips on your target's nameplate are set in Nameplates.", 34)
+        end
+    end
+
     if look == "v3" then
-        b.Section("Modern v3 Extras")
-        b.Check("Percent and Value Inside the Bar", "splitText", o, RefreshAllLook)
-        b.Slider("Text Size (name, percent, value)", 8, 18, 1, "textSize", o, RefreshAllLook)
-        b.Check("Drop Portrait (square corner toward the bar)", "drop", o, RefreshAllLook)
-        b.Check("Elite / Rare / Boss Marking on the Portrait", "badge", o, RefreshAllLook)
-        b.Check("Dragon Around the Portrait (off = small badge)", "dragon", o, RefreshAllLook)
+        b.Section("Modern v3 Box Look")
+        b.Info("No portrait: the bar in the unit's colour, the name above it in capitals (white, then the unit's colour), a big health number at the end of the bar, health and shields inside it. Party frames take the same look.", 46)
+        b.Slider("Text Size", 8, 18, 1, "textSize", o, RefreshAllLook)
+        b.Check("Big Health Number", "bigNumber", o, RefreshAllLook)
+        b.Check("Soft Gradient on the Bar", "gradient", o, RefreshAllLook)
+        b.Check("Class Icon in the Bar (players)", "classIcon", o, RefreshAllLook)
+        b.Slider("Class Icon Size (0 = bar height)", 0, 56, 1, "iconSize", o, RefreshAllLook)
+        b.Check("Level Under the Class Icon", "showLevel", o, RefreshAllLook)
+        b.Check("Power Line in the Bar (target and focus)", "powerLine", o, RefreshAllLook)
+        b.Check("Power Line in the Bar (player: your mana, energy, rage ...)", "playerPower", o, RefreshAllLook)
+        b.Check("Combo Points Under Your Bar (rogues, druids in cat form)", "comboPoints", o, RefreshAllLook)
+        b.Check("Extra Bars Under Your Frame (druid mana while shifted ...)", "subBars", o, RefreshAllLook)
         b.Check("Execute Line on the Health Bar", "execute", o, RefreshAllLook)
         b.Slider("Execute Line At (% health)", 5, 50, 1, "executePct", o, RefreshAllLook)
         b.Check("Execute Line in My Class Colour", "executeClass", o, RefreshAllLook)
-        b.Check("Spell Icon in the Portrait While Casting", "castIcon", o, RefreshAllLook)
-        b.Info("The marking and the execute line show on Target and Focus. The execute line only on units you can attack.", 34)
+        b.Info("Elite, rare and boss targets get a small badge beside the name. The execute line is the thin line on the target and focus bar at the execute percent: once their health drops past it, they are in execute range. It shows only on units you can attack.", 46)
     end
 end
 
@@ -440,7 +505,7 @@ local function BuildFrameLookInto(holder, firstBuild, rebuild)
     local looks = {}
     for _, o in ipairs((Setup and Setup.LOOKS) or {}) do looks[#looks + 1] = { value = o.value, text = o.label } end
     if #looks == 0 then
-        looks = { { value = "classic", text = "Legacy" }, { value = "modern", text = "Modern" }, { value = "v2", text = "Modern v2" }, { value = "v3", text = "Modern v3" } }
+        looks = { { value = "classic", text = "Legacy" }, { value = "modern", text = "Modern" }, { value = "v2", text = "Modern v2" }, { value = "v3", text = "Modern v3" }, { value = "v4", text = "Modern v4" } }
     end
     b.Drop("UI Version", looks, "look", uiState, function(value)
         ChangeLook(value or uiState.look, rebuild)
@@ -585,8 +650,14 @@ local function BuildExtras(tabContent)
         local cp = _G.H3z0UI_ComboPointsSettings()
         local function Rf() if _G.H3z0UI_RefreshComboPoints then _G.H3z0UI_RefreshComboPoints() end end
         b.Section("Combo Points")
-        b.Check("Show Combo Points Under the Player Frame", "enabled", cp, Rf)
-        b.Info("Red circles under your player frame for rogues and druids in cat form, for when Crosshair Z is not on (for example with a controller).", 34)
+        b.Check("Show Combo Points", "enabled", cp, Rf)
+        b.Drop("Where", {
+            { value = "player", text = "Under your player frame" },
+            { value = "target", text = "Under your target's frame" },
+            { value = "free", text = "Where you drag them" },
+        }, "anchor", cp, Rf)
+        b.Check("Unlock to Move (Where you drag them)", "unlocked", cp, Rf)
+        b.Info("Red circles for rogues and druids in cat form. Under your target's frame they sit right under its health bar and show while you have a target you can attack. Where you drag them: tick Unlock, drag the circles anywhere on the screen, then untick it.", 46)
         b.Check("Hide Them While Crosshair Z Is Loaded", "hideWithCrosshair", cp, Rf)
         b.Check("Show the Empty Circles Too", "showEmpty", cp, Rf)
         b.Slider("Circle Size", 8, 32, 1, "size", cp, Rf)
@@ -742,6 +813,205 @@ local function BuildArrow(tabContent)
 end
 
 ---------------------------------------------------------------------------
+-- Quest Log: every option of the quest / objective tracker in one place
+---------------------------------------------------------------------------
+local function BuildTrackerExtras(tabContent)
+    GUI:SetSearchContext({tabIndex = TAB_INDEX, tabName = TAB_NAME, subTabIndex = 11, subTabName = "Quest Log"})
+    local b = Builder(tabContent)
+    local db = Shared.GetDB()
+    local general = db and db.general
+    if db and not db.uiHider then db.uiHider = {} end
+    local uiHider = db and db.uiHider
+
+    local function RefreshOT()
+        if _G.H3z0UI_RefreshObjectiveTracker then _G.H3z0UI_RefreshObjectiveTracker() end
+    end
+    local function RefreshHider()
+        if _G.H3z0UI_RefreshUIHider then _G.H3z0UI_RefreshUIHider() end
+    end
+    local function ReloadConfirm()
+        if GUI.ShowConfirmation then
+            GUI:ShowConfirmation({
+                reload = true,
+                title = "Reload UI?",
+                message = "Turning the Quest Log look on or off needs a reload.",
+                acceptText = "Reload",
+                cancelText = "Later",
+                onAccept = function() if H3z0UI.SafeReload then H3z0UI:SafeReload() else ReloadUI() end end,
+            })
+        end
+    end
+    local function Color(label, key)
+        return b.Place(GUI:CreateFormColorPicker(tabContent, label, key, general, RefreshOT))
+    end
+
+    b.Info("The Quest Log is the game's quest and objective tracker. Move it in Layout Mode.", 22)
+
+    -- how NPC talks and quests are shown (Lorekeeper)
+    local lore = db and db.lorekeeper
+    if lore then
+        if lore.style == nil then lore.style = "scroll" end
+        b.Section("Quest Dialogue")
+        b.Info("How talking to NPCs and reading quests looks. Scroll: the parchment scroll on the right (the default). Chronicle: a wide dark box at the bottom with the NPC portrait. Quest Window: the game's own windows with the H3z0 UI look. More options are under Lorekeeper.", 46)
+        b.Drop("Dialogue Style", {
+            { value = "scroll", text = "Scroll (default)" },
+            { value = "chronicle", text = "Chronicle" },
+            { value = "window", text = "Quest Window" },
+        }, "style", lore, function()
+            local login = _G.H3z0UI_LorekeeperLoginStyle and _G.H3z0UI_LorekeeperLoginStyle() or lore.style
+            if (login == "window") ~= (lore.style == "window") then
+                if GUI.ShowConfirmation then
+                    GUI:ShowConfirmation({
+                        reload = true,
+                        title = "Reload UI?",
+                        message = "Switching to or from the Quest Window style needs a reload.",
+                        acceptText = "Reload",
+                        cancelText = "Later",
+                        onAccept = function() if H3z0UI.SafeReload then H3z0UI:SafeReload() else ReloadUI() end end,
+                    })
+                end
+            elseif _G.H3z0UI_RefreshLorekeeper then
+                _G.H3z0UI_RefreshLorekeeper()
+            end
+        end)
+        b.Button("Preview", "Show", 140, function()
+            if _G.H3z0UI_LorekeeperTest then _G.H3z0UI_LorekeeperTest() end
+        end)
+    end
+
+    if general then
+        if general.skinObjectiveTracker == nil then general.skinObjectiveTracker = true end
+        if general.objectiveTrackerClickThrough == nil then general.objectiveTrackerClickThrough = false end
+        if general.objectiveTrackerHeight == nil then general.objectiveTrackerHeight = 600 end
+        if general.objectiveTrackerWidth == nil then general.objectiveTrackerWidth = 260 end
+        if general.objectiveTrackerModuleFontSize == nil then general.objectiveTrackerModuleFontSize = 12 end
+        if general.objectiveTrackerTitleFontSize == nil then general.objectiveTrackerTitleFontSize = 10 end
+        if general.objectiveTrackerTextFontSize == nil then general.objectiveTrackerTextFontSize = 10 end
+        if general.hideObjectiveTrackerBorder == nil then general.hideObjectiveTrackerBorder = false end
+        if general.objectiveTrackerBackgroundStyle == nil then general.objectiveTrackerBackgroundStyle = "theme" end
+        if general.objectiveTrackerBackgroundOpacity == nil then general.objectiveTrackerBackgroundOpacity = 0.75 end
+        if general.objectiveTrackerBackgroundColor == nil then general.objectiveTrackerBackgroundColor = { 0.035, 0.035, 0.035, 1 } end
+        if general.objectiveTrackerModuleColor == nil then general.objectiveTrackerModuleColor = { 1.0, 0.82, 0.0, 1.0 } end
+        if general.objectiveTrackerTitleColor == nil then general.objectiveTrackerTitleColor = { 1.0, 1.0, 1.0, 1.0 } end
+        if general.objectiveTrackerTextColor == nil then general.objectiveTrackerTextColor = { 0.8, 0.8, 0.8, 1.0 } end
+        if general.objectiveTrackerCustomBars == nil then general.objectiveTrackerCustomBars = true end
+        if general.objectiveTrackerBarColor == nil then general.objectiveTrackerBarColor = { 0.26, 0.42, 1.0, 1.0 } end
+        if general.objectiveTrackerCustomIcons == nil then general.objectiveTrackerCustomIcons = true end
+        if general.objectiveTrackerBulletColor == nil then general.objectiveTrackerBulletColor = { 1.0, 0.82, 0.0, 1.0 } end
+        if general.objectiveTrackerCheckColor == nil then general.objectiveTrackerCheckColor = { 0.2, 0.8, 0.2, 1.0 } end
+        if general.objectiveTrackerBorderColorSource == nil then general.objectiveTrackerBorderColorSource = "inherit" end
+
+        b.Section("Quest Log Look")
+        b.Check("Skin the Quest Log (needs a reload)", "skinObjectiveTracker", general, ReloadConfirm)
+        b.Check("Click Through", "objectiveTrackerClickThrough", general, RefreshOT)
+        b.Info("Clicks go through the Quest Log to the world behind it.", 22)
+        b.Slider("Max Height", 200, 1000, 10, "objectiveTrackerHeight", general, RefreshOT)
+        b.Slider("Max Width", 150, 400, 10, "objectiveTrackerWidth", general, RefreshOT)
+
+        b.Sub("Background and Border")
+        b.Drop("Background Style", {
+            { value = "theme", text = "H3z0 UI Theme" },
+            { value = "custom", text = "Custom Color" },
+            { value = "transparent", text = "Transparent" },
+            { value = "blizzard", text = "Game Opacity (Edit Mode)" },
+        }, "objectiveTrackerBackgroundStyle", general, RefreshOT)
+        b.Slider("Background Opacity", 0, 1, 0.05, "objectiveTrackerBackgroundOpacity", general, RefreshOT)
+        Color("Custom Background Color", "objectiveTrackerBackgroundColor")
+        b.Drop("Border Color Source", {
+            { value = "inherit", text = "Inherit (global)" },
+            { value = "theme", text = "Theme accent" },
+            { value = "class", text = "Class color" },
+            { value = "custom", text = "Custom" },
+        }, "objectiveTrackerBorderColorSource", general, RefreshOT)
+        Color("Border Color (Custom)", "objectiveTrackerBorderColor")
+        b.Check("Hide Border", "hideObjectiveTrackerBorder", general, RefreshOT)
+
+        b.Sub("Text")
+        b.Slider("Header Font Size", 6, 18, 1, "objectiveTrackerModuleFontSize", general, RefreshOT)
+        b.Slider("Quest Title Font Size", 6, 18, 1, "objectiveTrackerTitleFontSize", general, RefreshOT)
+        b.Slider("Objective Text Font Size", 6, 18, 1, "objectiveTrackerTextFontSize", general, RefreshOT)
+        Color("Header Color", "objectiveTrackerModuleColor")
+        Color("Quest Title Color", "objectiveTrackerTitleColor")
+        Color("Objective Text Color", "objectiveTrackerTextColor")
+
+        b.Sub("Progress Bars and Icons")
+        b.Check("Custom Progress Bars", "objectiveTrackerCustomBars", general, RefreshOT)
+        Color("Progress Bar Color", "objectiveTrackerBarColor")
+        b.Check("Custom Objective Icons", "objectiveTrackerCustomIcons", general, RefreshOT)
+        Color("Bullet Point Color", "objectiveTrackerBulletColor")
+        Color("Checkmark Color", "objectiveTrackerCheckColor")
+        b.Info("Turning the custom bars or icons off needs a reload to get the game's look back.", 22)
+    end
+
+    if uiHider then
+        if not uiHider.hideObjectiveTrackerInstanceTypes then
+            uiHider.hideObjectiveTrackerInstanceTypes = {
+                mythicPlus = false, mythicDungeon = false, heroicDungeon = false, normalDungeon = false,
+                followerDungeon = false, raid = false, pvp = false, arena = false,
+            }
+        end
+        local it = uiHider.hideObjectiveTrackerInstanceTypes
+        b.Section("Hide the Quest Log")
+        b.Check("Hide Always", "hideObjectiveTrackerAlways", uiHider, RefreshHider)
+        b.Check("Keep It in Delves and Scenarios", "keepTrackerInDelvesScenarios", uiHider, RefreshHider)
+        b.Check("Hide in Mythic+", "mythicPlus", it, RefreshHider)
+        b.Check("Hide in Mythic Dungeons", "mythicDungeon", it, RefreshHider)
+        b.Check("Hide in Heroic Dungeons", "heroicDungeon", it, RefreshHider)
+        b.Check("Hide in Normal Dungeons", "normalDungeon", it, RefreshHider)
+        b.Check("Hide in Follower Dungeons", "followerDungeon", it, RefreshHider)
+        b.Check("Hide in Raids", "raid", it, RefreshHider)
+        b.Check("Hide in Battlegrounds", "pvp", it, RefreshHider)
+        b.Check("Hide in Arenas", "arena", it, RefreshHider)
+    end
+
+    -- the extras below are made for WoW: Forever
+    if _G.H3z0UI_TrackerExtrasSettings then
+        local t = _G.H3z0UI_TrackerExtrasSettings()
+        local function Apply() if _G.H3z0UI_RefreshTrackerExtras then _G.H3z0UI_RefreshTrackerExtras() end end
+
+        b.Section("Quest Log Fade")
+        b.Info("The Quest Log fades out when you are not using it. It comes back while the mouse is over it, when a quest changes, in dungeons and in Layout Mode. Only its transparency changes.", 34)
+        b.Check("Fade the Quest Log When Not in Use", "fade", t, Apply)
+        b.Slider("Seconds Before It Fades", 3, 60, 1, "fadeHold", t, Apply)
+        b.Slider("Faded Opacity", 0, 0.5, 0.05, "fadedAlpha", t, Apply)
+
+        b.Section("Quest Log Sounds")
+        b.Check("Sound When an Objective Is Done", "soundObjective", t, Apply)
+        b.Check("Sound When a Quest Is Ready to Turn In", "soundQuest", t, Apply)
+
+        b.Section("Quest Items")
+        b.Check("Say When a Quest Item Is Not Needed Any More", "itemNote", t, Apply)
+        b.Info("Shown in the item's tooltip when no quest in your log asks for it. Items you can use and items that start a quest are left alone.", 34)
+
+        b.Section("Quests in the Quest Log")
+        b.Check("Only the Quests of the Zone I Am In", "zoneOnly", t, Apply)
+        b.Info("Quests of other zones leave the Quest Log (they stay in the game's quest book) when you change zone or take a quest. A quest you follow stays. Turning this off puts them back.", 46)
+        if t.questCount == nil then t.questCount = true end
+        b.Check("Show How Many Quests I Have (36/40)", "questCount", t, Apply)
+        b.Info("On the Quest Log's top line. It turns orange when you are close to the limit and red when your quest log is full.", 34)
+        b.Check("Show the Quest Level Before the Name", "questLevels", t, Apply)
+        b.Info("Like [12] Quest Name. Only where it fits on the line. Shows from the Quest Log's next update (take a step or reload).", 34)
+
+        b.Section("Dungeon Card")
+        b.Info("A small card in dungeons and raids: the run's time, the bosses killed, deaths, and the XP and gold made (quest rewards are not counted).", 34)
+        b.Check("Show the Dungeon Card", "dungeonCard", t, Apply)
+        b.Slider("Card Size", 0.6, 1.6, 0.05, "cardScale", t, Apply)
+        b.Slider("Card Opacity", 0.3, 1, 0.05, "cardAlpha", t, Apply)
+        b.Button("Move the Card", "Move", 140, function()
+            if _G.H3z0UI_DungeonCardMove then _G.H3z0UI_DungeonCardMove() end
+        end)
+        b.Info("Move shows a sample card: drag it where you want it, then press Move again to lock it.", 22)
+        b.Button("Card Position", "Reset", 140, function()
+            if _G.H3z0UI_DungeonCardReset then _G.H3z0UI_DungeonCardReset() end
+        end)
+        b.Info("/h3z0card  -  card on/off     /h3z0card move  -  move it", 22, C.text)
+
+    end
+
+    b.Finish()
+end
+
+---------------------------------------------------------------------------
 -- PAGE
 ---------------------------------------------------------------------------
 -- Pages that moved here from General & QoL keep their own builders
@@ -751,7 +1021,7 @@ end
 
 local function CreateFeaturesPage(parent)
     local scroll, content = Shared.CreateScrollableContent(parent)
-    GUI:CreateSubTabs(content, {
+    local subTabs = {
         { name = "UI Look", builder = BuildLook },
         { name = "Character Window", builder = BuildCharWindow },
         { name = "Crosshair Z", builder = function(c) Sub(ns.H3z0UI_CombatModeOptions, "BuildCombatModeTab", c) end },
@@ -760,12 +1030,68 @@ local function CreateFeaturesPage(parent)
         { name = "Layout & Bars", builder = BuildLayout },
         { name = "Quest Arrow", builder = BuildArrow },
         { name = "Extras", builder = BuildExtras },
-    })
+    }
+    -- the Quest Log page, before Extras
+    table.insert(subTabs, #subTabs, { name = "Quest Log", builder = BuildTrackerExtras })
+    GUI:CreateSubTabs(content, subTabs)
     content:SetHeight(600)
     return scroll
 end
 
+---------------------------------------------------------------------------
+-- UNIT FRAMES > PLAYER: the Modern v4 portrait and your shapeshift forms
+---------------------------------------------------------------------------
+local function BuildSlabPlayer(tabContent, startY)
+    local b = Builder(tabContent)
+    b.y = startY or b.y
+    local Setup = ns.SetupWizard or _G.H3z0UI_Setup
+    local look = (Setup and Setup.CurrentLook and Setup.CurrentLook()) or "classic"
+    if look ~= "v4" then
+        b.Info("A portrait that shows your shapeshift form comes with the Modern v4 version (Unit Frames > Version Settings).", 34)
+        return math.abs(b.y - (startY or -10))
+    end
+    local FS = ns.FrameStyle
+    local o = FS and FS.Opts and FS.Opts()
+    if not o then return math.abs(b.y - (startY or -10)) end
+    local function Refresh()
+        if FS.ApplyAll then pcall(FS.ApplyAll) end
+        if FS.UpdateSlab then pcall(FS.UpdateSlab, "player") end
+    end
+
+    b.Section("Portrait and Shapeshift")
+    b.Drop("Portrait", {
+        { value = "face", text = "Character portrait" },
+        { value = "class", text = "Class icon" },
+        { value = "none", text = "No portrait" },
+    }, "portrait", o, Refresh)
+    b.Check("Show Your Form in the Portrait While Shifted", "formIcon", o, Refresh)
+    b.Check("Gold Portrait Border While Shifted", "formTint", o, Refresh)
+    b.Check("Stances, Auras and Presences Count Too (warrior, paladin, death knight)", "formStances", o, Refresh)
+    b.Info("While you are in a form (cat, bear, travel, moonkin, ghost wolf, shadowform, stealth ...) the portrait shows that form's icon; it turns back to your face when you leave it.", 34)
+
+    b.Sub("Forms of This Character")
+    o.formShow = type(o.formShow) == "table" and o.formShow or {}
+    local forms = FS.SlabForms and FS.SlabForms() or {}
+    if #forms == 0 then
+        b.Info("This character has no forms on its stance bar.", 22)
+    else
+        -- (the form rows differ per character: kept out of search)
+        local was = GUI._suppressSearchRegistration
+        GUI._suppressSearchRegistration = true
+        for _, f in ipairs(forms) do
+            if o.formShow[f.key] == nil then o.formShow[f.key] = true end
+            local label = f.name
+            if f.icon then label = "|T" .. tostring(f.icon) .. ":16:16:0:0:64:64:5:59:5:59|t  " .. f.name end
+            b.Check(label, f.key, o.formShow, Refresh)
+        end
+        GUI._suppressSearchRegistration = was
+        b.Info("Untick a form to keep your portrait while you are in it.", 22)
+    end
+    return math.abs(b.y - (startY or -10))
+end
+
 ns.H3z0UI_FeaturesOptions = {
+    BuildSlabPlayer = BuildSlabPlayer,  -- Unit Frames > Player
     CreateFeaturesPage = CreateFeaturesPage,
     BuildPortraits = BuildPortraits,   -- the Legacy portrait settings on their own
     BuildFrameLook = BuildFrameLook,   -- Unit Frames > Version Settings
@@ -773,6 +1099,7 @@ ns.H3z0UI_FeaturesOptions = {
     BuildLayout = BuildLayout,
     BuildExtras = BuildExtras,
     BuildArrow = BuildArrow,
+    BuildTrackerExtras = BuildTrackerExtras,
     BuildCharWindow = BuildCharWindow,
     BuildStreamer = BuildStreamer,
 }

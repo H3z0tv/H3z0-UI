@@ -87,10 +87,24 @@ function W.Build(content, which, opts)
     Place(GUI:CreateFormCheckbox(content, "Dark Rounded Windows", "enabled", s, Skins))
     if which ~= "meter" then
         Place(GUI:CreateFormCheckbox(content, "Skin the Chat", "chat", s, Skins))
+        if s.chatStyle == nil then s.chatStyle = "slate" end
+        Place(GUI:CreateFormDropdown(content, "Chat Look", {
+            { value = "slate", text = "H3z0 Slate (rounded window)" },
+            { value = "box", text = "Box (no window, selected tab in your class colour)" },
+        }, "chatStyle", s, Skins))
         Place(GUI:CreateFormSlider(content, "Chat Background Opacity", 0, 1, 0.05, "chatAlpha", s, Alpha, { live = true }))
     end
     if which ~= "chat" then
         Place(GUI:CreateFormCheckbox(content, "Skin the Damage Meter", "damageMeter", s, Skins))
+        if s.meterStyle == nil then s.meterStyle = "slate" end
+        Place(GUI:CreateFormDropdown(content, "Damage Meter Look", {
+            { value = "slate", text = "H3z0 Slate (rounded window, flat bars)" },
+            { value = "box", text = "Box (no window, class bars with a soft gradient)" },
+        }, "meterStyle", s, Skins))
+        if s.meterHideSelf == nil then s.meterHideSelf = false end
+        if s.meterAutoReset == nil then s.meterAutoReset = false end
+        Place(GUI:CreateFormCheckbox(content, "Hide My Floating Row (your row shown over the list)", "meterHideSelf", s, Skins))
+        Place(GUI:CreateFormCheckbox(content, "Reset the Meter When Entering a New Instance", "meterAutoReset", s, Skins))
         Place(GUI:CreateFormSlider(content, "Damage Meter Background Opacity", 0, 1, 0.05, "meterAlpha", s, Alpha, { live = true }))
     end
     Info("The opacity is the window's background; text and bars stay fully visible.", 22)

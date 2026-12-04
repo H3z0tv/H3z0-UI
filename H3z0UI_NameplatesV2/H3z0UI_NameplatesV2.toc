@@ -1,0 +1,23 @@
+## Interface: 120105, 120100, 120001, 120000, 16001
+## Title: |cFF30D1FFH3z0 UI|r Nameplates v2
+## Notes: H3z0 UI Nameplates v2 (Modern). Picked on the Nameplates page in /h3z0ui. Requires the H3z0 UI core addon.
+## Author: H3z0
+## Version: 0.30.0
+## Category: User Interface
+## Group: H3z0UI
+## Dependencies: H3z0UI
+## IconTexture: Interface\AddOns\H3z0UI\assets\icon
+
+bootstrap.lua
+nameplates\shared.lua
+nameplates\cvars.lua
+nameplates\plate_type.lua
+nameplates\plate_colors.lua
+nameplates\plate_health.lua
+nameplates\plate_castbar.lua
+nameplates\plate_auras.lua
+nameplates\plate_extras.lua
+nameplates\plate_power.lua
+nameplates\friendly.lua
+nameplates\presets.lua
+nameplates\driver.lua

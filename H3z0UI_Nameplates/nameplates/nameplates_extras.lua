@@ -97,7 +97,8 @@ local function Rescale(p)
     if not p.unit then return end
     local s = Settings()
     local sc = (p.isTarget and (s.targetScale or 1) or 1) * NP.ExtraScale(p)
-    p.border:SetScale(sc)
+    if NP.ClickZoomFactor then sc = sc * NP.ClickZoomFactor(p.unit) end
+    if NP.SetScaleSmooth then NP.SetScaleSmooth(p.border, sc) else p.border:SetScale(sc) end
     NP.ExtraAlpha(p)
 end
 
@@ -204,12 +205,16 @@ local function RefreshAuras(p)
     end
 
     row:ClearAllPoints()
-    -- above the name (the name sits right above the bar; the old spot was on top of it)
+    -- above the name, measured from the bar with the name size from the settings (the
+    -- name's own height is hidden from addons in dungeons), so the row never jumps
+    local lift = 4
     if p.name and p.name:IsShown() then
-        row:SetPoint("BOTTOM", p.name, "TOP", 0, 3)
-    else
-        row:SetPoint("BOTTOM", p.border, "TOP", 0, 4)
+        lift = (tonumber(s.nameGap) or 3) + (tonumber(s.nameSize) or 11) + 5
     end
+    if NP.PipPush then lift = lift + (NP.PipPush(p) or 0) end
+    -- same spot as the game's aura container and the preview: from the bar's left edge,
+    -- moved by the two aura position sliders
+    row:SetPoint("BOTTOMLEFT", p.border, "TOPLEFT", tonumber(s.auraX) or 0, lift + (tonumber(s.auraY) or 0))
     row:SetSize(math.max(1, #list * (size + 2)), size)
     row:Show()
 

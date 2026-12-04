@@ -49,28 +49,8 @@ local function BuildAutohideTab(tabContent)
 
     local L = MakeLayout(tabContent)
 
-    L.headerAt(ns.L["Objective Tracker"])
-    local sOT = L.sectionAt()
-    local hideAlwaysW = GUI:CreateFormCheckbox(sOT.frame, nil, "hideObjectiveTrackerAlways", db.uiHider, RefreshUIHider,
-        { description = ns.L["Hide the quest and objective tracker everywhere, ignoring the per-instance toggles below."] })
-    local keepDelvesW = GUI:CreateFormCheckbox(sOT.frame, nil, "keepTrackerInDelvesScenarios", db.uiHider, RefreshUIHider,
-        { description = ns.L["Keep the objective tracker visible while in a Delve or Scenario, even when an autohide rule above would hide it, so you can follow their objectives."] })
-    sOT.AddRow(
-        row(sOT.frame, ns.L["Hide Always"], hideAlwaysW),
-        row(sOT.frame, ns.L["Keep Tracker in Delves & Scenarios"], keepDelvesW)
-    )
+    -- The Objective Tracker options moved to H3z0 Features > Quest Log.
 
-    pairEntries(sOT, {
-        {key = "mythicPlus",      label = ns.L["Hide in Mythic+"],            desc = ns.L["Hide the objective tracker while you are running a Mythic+ keystone."]},
-        {key = "mythicDungeon",   label = ns.L["Hide in Mythic Dungeons"],    desc = ns.L["Hide the objective tracker while you are in a Mythic difficulty dungeon."]},
-        {key = "heroicDungeon",   label = ns.L["Hide in Heroic Dungeons"],    desc = ns.L["Hide the objective tracker while you are in a Heroic difficulty dungeon."]},
-        {key = "normalDungeon",   label = ns.L["Hide in Normal Dungeons"],    desc = ns.L["Hide the objective tracker while you are in a Normal difficulty dungeon."]},
-        {key = "followerDungeon", label = ns.L["Hide in Follower Dungeons"],  desc = ns.L["Hide the objective tracker while you are in a Follower dungeon."]},
-        {key = "raid",            label = ns.L["Hide in Raids"],              desc = ns.L["Hide the objective tracker while you are inside a raid instance."]},
-        {key = "pvp",             label = ns.L["Hide in Battlegrounds"],      desc = ns.L["Hide the objective tracker while you are in a Battleground."]},
-        {key = "arena",           label = ns.L["Hide in Arenas"],             desc = ns.L["Hide the objective tracker while you are in an Arena match."]},
-    }, db.uiHider.hideObjectiveTrackerInstanceTypes, RefreshUIHider)
-    L.closeSection(sOT)
 
     L.headerAt(ns.L["Frames & Buttons"])
     local sFB = L.sectionAt()

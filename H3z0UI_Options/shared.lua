@@ -1712,6 +1712,11 @@ local function RegisterFeatureTile(frame, spec)
 end
 
 ns.H3z0UI_Options.RegisterFeatureTile = RegisterFeatureTile
+-- 0.28.8: H3z0 tiles that mix their own pages with settings-feature pages
+-- (Chat, Nameplates v2) build those pages the same way RegisterFeatureTile does
+ns.H3z0UI_Options.BuildFeaturePage = function(body, page, direct)
+    BuildFeaturePageBody(body, page, direct and BuildFeatureDirectPage or BuildFeatureTabPage)
+end
 
 local function ResolveFeatureStackLabel(featureId, explicitLabel)
     if type(explicitLabel) == "string" and explicitLabel ~= "" then

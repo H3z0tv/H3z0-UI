@@ -292,7 +292,13 @@ function Bars.Layout(container, settings, shown, icons, embedded)
     for _, key in ipairs(Bars.ORDER) do
         local bar = container.bars[key]
         if embedded then
-            if shown[key] then count = count + 1 end
+            if shown[key] then
+                count = count + 1
+            else
+                -- a bar laid out here before the player frame took the bars (at login) would
+                -- stay shown on top of the shift icons: the frame shows the ones it has
+                bar:Hide()
+            end
         else
             bar:SetShown(shown[key] == true)
         end

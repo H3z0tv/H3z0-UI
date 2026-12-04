@@ -114,3 +114,57 @@ Compat.GetSpecializationRole = _G.GetSpecializationRole or CSI.GetSpecialization
     if role and role ~= "NONE" then return role end
     return "DAMAGER"
 end
+
+---------------------------------------------------------------------------
+-- Average item level, the one number every H3z0 UI window shows.
+-- The player: the game's own number when it has one. Other units (inspect) and
+-- clients without it: the game's way of counting - the 16 gear slots (no shirt,
+-- tabard or relic), empty slots count as 0, a two-hander counts for both hands.
+---------------------------------------------------------------------------
+do
+    local SLOTS = { 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 }
+    local function IsSecretValue(v) return issecretvalue and issecretvalue(v) or false end
+
+    local function ItemLevelOf(unit, slot)
+        local link = GetInventoryItemLink(unit, slot)
+        if not link or IsSecretValue(link) then return nil, nil end
+        local lvl
+        if C_Item and C_Item.GetDetailedItemLevelInfo then
+            local ok, v = pcall(C_Item.GetDetailedItemLevelInfo, link)
+            if ok and type(v) == "number" and not IsSecretValue(v) then lvl = v end
+        elseif GetDetailedItemLevelInfo then
+            local ok, v = pcall(GetDetailedItemLevelInfo, link)
+            if ok and type(v) == "number" and not IsSecretValue(v) then lvl = v end
+        end
+        local _, _, _, baseLvl, _, _, _, _, equipLoc = GetItemInfo(link)
+        if not lvl and type(baseLvl) == "number" then lvl = baseLvl end
+        return lvl, equipLoc
+    end
+
+    function ns.H3z0ItemLevel(unit)
+        unit = unit or "player"
+        if unit == "player" and GetAverageItemLevel then
+            local ok, _, equipped = pcall(GetAverageItemLevel)
+            if ok and type(equipped) == "number" and not IsSecretValue(equipped) and equipped > 0 then
+                return equipped
+            end
+        end
+        if unit ~= "player" and C_PaperDollInfo and C_PaperDollInfo.GetInspectItemLevel then
+            local ok, v = pcall(C_PaperDollInfo.GetInspectItemLevel, unit)
+            if ok and type(v) == "number" and not IsSecretValue(v) and v > 0 then return v end
+        end
+        local sum, any = 0, false
+        local mhLvl, mhLoc, ohLvl
+        for _, slot in ipairs(SLOTS) do
+            local lvl, loc = ItemLevelOf(unit, slot)
+            if lvl then sum, any = sum + lvl, true end
+            if slot == 16 then mhLvl, mhLoc = lvl, loc end
+            if slot == 17 then ohLvl = lvl end
+        end
+        if mhLvl and not ohLvl and mhLoc == "INVTYPE_2HWEAPON" then
+            sum = sum + mhLvl
+        end
+        if not any then return 0 end
+        return sum / #SLOTS
+    end
+end

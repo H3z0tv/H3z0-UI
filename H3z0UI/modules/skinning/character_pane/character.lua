@@ -50,9 +50,28 @@ local function AnchorCharacterFrameBottomTabs(firstTabYOffset)
     end
 end
 
+-- The character frame holds protected pieces: its scale can't change in combat (that gave
+-- ADDON_ACTION_BLOCKED when it was opened in a fight). It is set when the fight ends.
+local pendingCharacterScale
+local function SetCharacterFrameScale(scale)
+    if not CharacterFrame then return end
+    local okS, cur = pcall(CharacterFrame.GetScale, CharacterFrame)
+    if okS and type(cur) == "number" and math.abs(cur - scale) < 0.001 then
+        pendingCharacterScale = nil
+        return
+    end
+    if InCombatLockdown() then
+        pendingCharacterScale = scale
+        return
+    end
+    pendingCharacterScale = nil
+    CharacterFrame:SetScale(scale)
+end
+
 local charCombatFrame = CreateFrame("Frame")
 charCombatFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 charCombatFrame:SetScript("OnEvent", function()
+    if pendingCharacterScale then SetCharacterFrameScale(pendingCharacterScale) end
     if not CharacterFrame or not CharacterFrame:IsShown() then
         pendingStatsPanelRefresh = false
         return
@@ -65,11 +84,6 @@ charCombatFrame:SetScript("OnEvent", function()
         end
     end
 end)
-
-local function SetCharacterFrameScale(scale)
-    if not CharacterFrame then return end
-    CharacterFrame:SetScale(scale)
-end
 
 local function AreCharacterStatsSecretsDisabled()
     local ok, healthMax = pcall(UnitHealthMax, "player")

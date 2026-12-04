@@ -442,9 +442,18 @@ _G.H3z0UI_RefreshActionBarFade = function()
     end
 end
 
+-- Action Bars > Version: "legacy" (these bars, the default) or "modern" (beta: the game's own bars with the
+-- Modern look, H3z0UI_ActionBars\modern\). With Modern, these bars never take the game's buttons.
+function ModernBarsInUse()
+    local db = GetDB()
+    return db ~= nil and db.version == "modern"
+end
+ns.ActionBarsModernInUse = ModernBarsInUse
+
 initFrame = CreateFrame("Frame")
 initFrame:RegisterEvent("ADDON_LOADED")
 initFrame:SetScript("OnEvent", function(self, event, addonName)
+    if ModernBarsInUse() then return end
     if ActionBarsOwned.useNativeButtons then
         if GetDB() then ActionBarsOwned:InitializeNativeBars(); ActionBarsOwned:RefreshNativeBars() end
         return
@@ -601,5 +610,5 @@ do
         end
     end
 
-    C_Timer.After(2, RegisterLayoutModeElements)
+    C_Timer.After(2, function() if not ModernBarsInUse() then RegisterLayoutModeElements() end end)
 end

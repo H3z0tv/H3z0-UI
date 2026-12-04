@@ -23,6 +23,7 @@ local PLAYER_BAG_ORDER = { 0, 1, 2, 3, 4, 5 }
 local CAT_HEADER_H = 18
 local BAG_SLOT_SIZE = 24
 
+local BagSummary   -- defined further down
 local win
 local holders = {}
 local pendingReparent = false
@@ -569,6 +570,56 @@ local function SearchResultFor(cell)
     return false
 end
 
+-- List layout: every item on its own row, its button on the left and its name (in quality
+-- colour) and count beside it
+local listModeOn = false
+local LIST_ROW_W = 236
+local function ListLabel(btn)
+    local fs = btn._h3zListLabel
+    if not fs then
+        fs = btn:CreateFontString(nil, "OVERLAY")
+        fs:SetJustifyH("LEFT")
+        fs:SetWordWrap(false)
+        btn._h3zListLabel = fs
+    end
+    return fs
+end
+local function DressListLabel(cell, btn)
+    local fs = btn._h3zListLabel
+    if not listModeOn then
+        if fs then fs:Hide() end
+        return
+    end
+    fs = ListLabel(btn)
+    local size = btn:GetWidth() or 30
+    fs:ClearAllPoints()
+    fs:SetPoint("LEFT", btn, "RIGHT", 7, 0)
+    fs:SetWidth(LIST_ROW_W - size - 14)
+    local font = (Helpers.GetGeneralFont and Helpers.GetGeneralFont()) or STANDARD_TEXT_FONT
+    fs:SetFont(font, 12, "")
+    fs:SetShadowOffset(1, -1)
+    fs:SetShadowColor(0, 0, 0, 0.9)
+    local entry = cell.entry
+    if not entry then
+        local free = cell._freeCount or 1
+        fs:SetText((ns.L["Free"] or "Free") .. ": " .. free)
+        fs:SetTextColor(0.55, 0.58, 0.62)
+        fs:Show()
+        return
+    end
+    local d = Bags.Details.Build(entry)
+    local name = (d and d.name) or (entry.link and entry.link:match("%[(.-)%]")) or ""
+    local r, g, b = Bags.ItemButtons.GetQualityColor(entry.quality or 1)
+    local count = cell._groupCount or entry.count or 1
+    if count and count > 1 then
+        fs:SetText(name .. "  |cff9aa0a8x" .. count .. "|r")
+    else
+        fs:SetText(name)
+    end
+    fs:SetTextColor(r or 1, g or 1, b or 1)
+    fs:Show()
+end
+
 local function DressPlacedCell(cell, btn, live, rightClickRoute)
     local result = SearchResultFor(cell)
     local entry = cell.entry
@@ -587,6 +638,7 @@ local function DressPlacedCell(cell, btn, live, rightClickRoute)
     if cell._freeCount then
         Bags.ItemButtons.SetFreeCount(btn, cell._freeCount)
     end
+    DressListLabel(cell, btn)
     Bags.ItemButtons.SetFocusFlash(btn,
         focusItemID ~= nil and cell.entry ~= nil and cell.entry.itemID == focusItemID)
     Bags.ItemButtons.SetSelectedOverlay(btn,
@@ -610,7 +662,7 @@ local function DressPlacedCell(cell, btn, live, rightClickRoute)
 end
 
 -- the bags you carry: { name, slots, free } per container, plus the totals (live character only)
-local function BagSummary()
+function BagSummary()
     local list, total, free = {}, 0, 0
     local lastBag = (ns.Client and ns.Client.LAST_BAG) or 5
     for bagID = 0, lastBag do
@@ -705,6 +757,8 @@ function BagWindow.Refresh()
 
     local inventoryMode = appearance.layoutMode == "inventory" and Bags.InventoryView ~= nil
     local categoriesMode = appearance.layoutMode == "categories"
+    local listMode = appearance.layoutMode == "list"
+    listModeOn = listMode
     local gridOpts = {
         columns = appearance.columns, iconSize = snappedSize, spacing = snappedGap,
         headerHeight = CAT_HEADER_H,
@@ -747,13 +801,13 @@ function BagWindow.Refresh()
         local mainCells, reagentCells = {}, {}
         for _, cell in ipairs(slots) do
             cell._freeCount = nil
-            if cell.bagID == 5 and reagentMode == "separate" then
+            if cell.bagID == 5 and reagentMode == "separate" and not listMode then
                 reagentCells[#reagentCells + 1] = cell
             elseif not (cell.bagID == 5 and reagentMode == "hidden") then
                 mainCells[#mainCells + 1] = cell
             end
         end
-        if appearance and appearance.groupEmptySlots then
+        if appearance and (appearance.groupEmptySlots or listMode) then
             local function collapse(cells)
                 local out, firstEmpty, emptyN = {}, nil, 0
                 for _, cell in ipairs(cells) do
@@ -779,7 +833,24 @@ function BagWindow.Refresh()
         if appearance.emptySpaceAtTop and #mainCells % cols ~= 0 then
             lead = cols - (#mainCells % cols)
         end
-        local layout = Bags.GridLayout.Compute(#mainCells + lead, gridOpts)
+        local layout
+        if listMode then
+            -- rows of button + name; as many columns of rows as fit the grid width setting
+            lead = 0
+            local listCols = math.max(1, math.min(3, math.floor((gridOpts.columns or 12) / 6)))
+            local rowH = snappedSize + snappedGap
+            layout = {}
+            for i = 1, #mainCells do
+                local col = (i - 1) % listCols
+                local row = math.floor((i - 1) / listCols)
+                layout[i] = { x = col * LIST_ROW_W, y = -row * rowH }
+            end
+            local rows = math.ceil(#mainCells / listCols)
+            layout.width = listCols * LIST_ROW_W - 8
+            layout.height = math.max(0, rows * rowH - snappedGap)
+        else
+            layout = Bags.GridLayout.Compute(#mainCells + lead, gridOpts)
+        end
         placed = {}
         for i, cell in ipairs(mainCells) do
             placed[i] = { cell = cell, x = layout[i + lead].x, y = layout[i + lead].y }

@@ -243,7 +243,7 @@ local UNIT_FRAMES_FEATURE_ROUTE = {
 }
 
 local CHAT_SEARCH_CONTEXT = {
-    tileId = "chat_tooltips",
+    tileId = "h3z_chat",
 }
 
 local CHAT_FEATURE_SUBPAGE_INDEX = {

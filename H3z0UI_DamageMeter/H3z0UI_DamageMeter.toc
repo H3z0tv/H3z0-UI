@@ -1,8 +1,8 @@
 ## Interface: 120105, 120100, 120001, 120000, 16001
 ## Title: |cFF30D1FFH3z0 UI|r Damage Meter
-## Notes: Dark rounded windows for Blizzard's damage meter and the chat. Requires the H3z0 UI core addon.
+## Notes: H3z0 UI damage meter (transparent windows) and the window look for Blizzard's meter. Requires the H3z0 UI core addon.
 ## Author: H3z0
-## Version: 0.28.5
+## Version: 0.30.0
 ## Category: User Interface
 ## Group: H3z0UI
 ## Dependencies: H3z0UI
@@ -11,3 +11,5 @@
 
 bootstrap.lua
 damage_meter\windowskins.lua
+meter\damage_meter.lua
+meter\breakout.lua

@@ -56,6 +56,11 @@ function FP.Apply()
     pending = false
     local s = Settings()
     if not s then return end
+    -- the separate H3z0 Nameplates addon handles friendly plates itself
+    local NP = ns.H3zPlates
+    if NP and NP.Standby and NP.Standby() then return end
+    -- 0.28.8: Nameplates v2 sets the friendly nameplate game settings itself
+    if NP and NP.V2Picked and NP.V2Picked() then return end
     applying = true
     local mode = FP.NPCMode()
     if mode == "off" then

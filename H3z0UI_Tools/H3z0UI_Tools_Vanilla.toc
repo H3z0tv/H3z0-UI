@@ -1,0 +1,109 @@
+## Interface: 11509
+## Title: |cFF30D1FFH3z0 UI|r Tools
+## Notes: H3z0 UI module: Gear Lens, Gold Desk, Roster and Pathfinder. Requires the H3z0 UI core addon.
+## Author: H3z0
+## Version: 0.30.0
+## X-Build: 54
+## Category: User Interface
+## Group: H3z0UI
+## Dependencies: H3z0UI
+## OptionalDeps: H3z0UI_Bags, Auctionator, TradeSkillMaster
+## IconTexture: Interface\AddOns\H3z0UI\assets\icon
+
+bootstrap.lua
+..\H3z0UI\modern\core.lua
+..\H3z0UI\modern\lib\Util.lua
+..\H3z0UI\modern\lib\Secret.lua
+..\H3z0UI\modern\lib\UI.lua
+..\H3z0UI\modern\lib\Kit.lua
+..\H3z0UI\modern\lib\Tip.lua
+..\H3z0UI\modern\lib\Design.lua
+..\H3z0UI\modern\lib\Light.lua
+..\H3z0UI\modern\lib\Blackout.lua
+..\H3z0UI\modern\lib\BlackoutInk.lua
+..\H3z0UI\modern\lib\Surface.lua
+..\H3z0UI\modern\lib\ItemFacts.lua
+..\H3z0UI\modern\lib\Items.lua
+core\GameData.lua
+core\EraFrames.lua
+core\data\Classes.lua
+core\data\Proficiency.lua
+core\Price.lua
+core\Gear.lua
+core\Roles.lua
+core\Flow.lua
+core\Dress.lua
+core\Notify.lua
+core\HUD.lua
+core\Advisor.lua
+core\Comm.lua
+core\ClassInfo.lua
+core\tools_core.lua
+core\minimap.lua
+# == roster ==
+roster\_begin.lua
+roster\Ledger.lua
+roster\Profit.lua
+roster\Farm.lua
+roster\FarmUI.lua
+# == gearlens ==
+gearlens\_begin.lua
+gearlens\Style.lua
+gearlens\Engine.lua
+gearlens\Profiles.lua
+gearlens\Judge.lua
+gearlens\Endgame.lua
+gearlens\Imports.lua
+gearlens\UI.lua
+gearlens\Options.lua
+# == golddesk ==
+golddesk\_begin.lua
+golddesk\Market.lua
+golddesk\Disenchant.lua
+golddesk\Advisor.lua
+golddesk\Eligible.lua
+golddesk\Dock.lua
+golddesk\Workspace.lua
+golddesk\Scanner.lua
+golddesk\Scan.lua
+golddesk\StatSearch.lua
+golddesk\StatSearchUI.lua
+golddesk\Sell.lua
+golddesk\Incoming.lua
+golddesk\Margins.lua
+golddesk\Gold.lua
+# == pathfinder ==
+pathfinder\_begin.lua
+pathfinder\QuestDBLocate.lua
+pathfinder\Format.lua
+pathfinder\Engine.lua
+pathfinder\ClassQuestEngine.lua
+pathfinder\Recovery.lua
+pathfinder\JumpPlan.lua
+pathfinder\Resume.lua
+pathfinder\Automation.lua
+pathfinder\Recorder.lua
+pathfinder\Duo.lua
+pathfinder\XPHints.lua
+pathfinder\Advice.lua
+pathfinder\Quests.lua
+pathfinder\MapLayer.lua
+pathfinder\Tracker.lua
+pathfinder\StepCard.lua
+pathfinder\JumpDialog.lua
+pathfinder\Arrow.lua
+pathfinder\QuestItems.lua
+pathfinder\Panel.lua
+pathfinder\Guides\QuestInfo.lua
+pathfinder\Guides\QuestFacts.lua
+pathfinder\Guides\QuestAreas.lua
+pathfinder\Guides\ClassQuests.lua
+pathfinder\Guides\ClassQuestsPolestar.lua
+pathfinder\Guides\ClassQuestsForever.lua
+pathfinder\Guides\Polestar_Alliance.lua
+pathfinder\Guides\Polestar_Horde.lua
+pathfinder\Guides\Polestar_Neutral.lua
+pathfinder\Guides\Polestar_Classes.lua
+pathfinder\Guides\Forever_Horde.lua
+pathfinder\Guides\Forever_Alliance.lua
+bridge.lua

@@ -249,7 +249,10 @@ local function HookGossipRows()
     local box = g and g.GreetingPanel and g.GreetingPanel.ScrollBox
     if gossipHooked or not box or not (ScrollUtil and ScrollUtil.AddAcquiredFrameCallback) then return false end
     gossipHooked = true
-    ScrollUtil.AddAcquiredFrameCallback(box, function(_, frame) GossipRow(frame) end, Lorekeeper, true)
+    ScrollUtil.AddAcquiredFrameCallback(box, function(_, frame)
+        GossipRow(frame)
+        if Lorekeeper.QuestRow then pcall(Lorekeeper.QuestRow, frame) end
+    end, Lorekeeper, true)
     -- row heights measured with Lorekeeper's sizes
     local view = box.GetView and box:GetView()
     if view and view.SetElementExtentCalculator then
@@ -476,12 +479,67 @@ local function QuestText(mode)
     if mode == "complete" then return _G.QuestInfoRewardText end
 end
 
+-- the quest level in front of the quest names in the game's quest windows
+local function QuestLevels(mode)
+    local QLv = ns.H3z0QuestLevels
+    if not (QLv and QLv.QuestLevelsOn()) then return end
+    local function Mark(fs, questID)
+        if not (fs and fs.GetText and fs.SetText) then return end
+        local t = fs:GetText()
+        if t == nil or (issecretvalue and issecretvalue(t)) or t == "" then return end
+        local lvl = QLv.Level(questID, t)
+        local new = QLv.Prefix(t, lvl)
+        if new ~= t then fs:SetText(new) end
+    end
+    local qid = GetQuestID and GetQuestID()
+    if mode == "detail" or mode == "complete" then
+        Mark(_G.QuestInfoTitleHeader, qid)
+    elseif mode == "progress" then
+        Mark(_G.QuestProgressTitleText, qid)
+    elseif mode == "greeting" then
+        for i = 1, 32 do
+            local b = _G["QuestTitleButton" .. i]
+            if not b then break end
+            if b:IsShown() then
+                local fs = b.GetFontString and b:GetFontString()
+                Mark(fs)
+                if fs and b.SetHeight and fs.GetStringHeight then
+                    local h = fs:GetStringHeight()
+                    if h and not (issecretvalue and issecretvalue(h)) and h > 0 then b:SetHeight(math.max(b:GetHeight(), h + 2)) end
+                end
+            end
+        end
+    end
+end
+
+-- gossip list rows: the level in front of the quest name
+local function QuestRow(row)
+    if not row or row._h3zLevelHook or type(row.Setup) ~= "function" then return end
+    row._h3zLevelHook = true
+    hooksecurefunc(row, "Setup", function(self, info)
+        local QLv = ns.H3z0QuestLevels
+        if not (Active() and QLv and QLv.QuestLevelsOn() and type(info) == "table") then return end
+        local title, level = info.title, info.questLevel
+        if title == nil or (issecretvalue and (issecretvalue(title) or issecretvalue(level))) then return end
+        if not level then return end
+        QLv.Remember(info.questID, title, level)
+        local new = QLv.Prefix(title, level)
+        if new ~= title and self.SetText then
+            self:SetText(new)
+            if self.Resize then pcall(self.Resize, self) end
+        end
+    end)
+end
+
+Lorekeeper.QuestRow = QuestRow
+
 local function OnQuest(mode)
     CameraIn()
     ApplyScale()
     -- after Blizzard (and the skin) filled the window
     C_Timer.After(0, function()
         if not Active() then return end
+        pcall(QuestLevels, mode)
         ApplyQuestFonts()
         Type(QuestText(mode))
     end)
@@ -492,7 +550,8 @@ local function OnGossip()
     CameraIn()
     ApplyScale()
     local g = _G.GossipFrame
-    if HookGossipRows() and Get("fonts") and g and g.Update and not rebuilding then
+    local levels = ns.H3z0QuestLevels and ns.H3z0QuestLevels.QuestLevelsOn()
+    if HookGossipRows() and (Get("fonts") or levels) and g and g.Update and not rebuilding then
         -- the first time: build the list again so the rows measure the new sizes
         rebuilding = true
         pcall(g.Update, g)

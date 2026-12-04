@@ -1,17 +1,20 @@
 ---------------------------------------------------------------------------
--- H3z0 UI - Combo Points under the player frame (WoW: Forever only)
--- Red circles under your player frame, for classes that use combo points (rogue, and a druid in cat
--- form). For when Crosshair Z is not on, e.g. with a controller. They hide while Crosshair Z is
--- loaded, because it shows its own. Settings: H3z0 Features page, Extras tab.
+-- H3z0 UI - Combo Points under the player frame or the target frame
+-- Red circles for classes that use combo points (rogue, and a druid in cat form). Under your
+-- player frame, or under your target's frame (right under its health bar), as you choose.
+-- On WoW: Forever they are on by default and hide while Crosshair Z is loaded (it shows its own);
+-- on the other games the class resource bar already shows them, so they start off.
+-- Settings: H3z0 Features page, Extras tab, and Unit Frames > Version Settings (Modern v4).
 ---------------------------------------------------------------------------
 local ADDON_NAME, ns = ...
 local Helpers = ns.Helpers
 
--- WoW: Forever only (Midnight has its own combo point display)
-if not (ns.Client and ns.Client.isForever) then return end
-
+local isForever = ns.Client and ns.Client.isForever
 local DEFAULTS = {
-    enabled = true,
+    enabled = isForever and true or false,
+    anchor = "player",          -- "player": under your frame; "target": under your target's frame; "free": where you drag it
+    free = { point = "CENTER", x = 0, y = -170 },
+    unlocked = false,           -- "free": drag the circles while this is on
     hideWithCrosshair = true,
     size = 16,
     gap = 3,
@@ -78,6 +81,17 @@ local function Current()
     return cur or 0, math.min(MAX_DOTS, math.max(5, max or 5))
 end
 
+-- Your target's frame: only while you have a target you can attack (combo points are built on it)
+local function TargetFrame()
+    local uf = ns.H3z0UI_UnitFrames
+    local f = uf and uf.frames and uf.frames.target
+    if not (f and f.IsShown and f:IsShown()) then return nil end
+    if not UnitExists("target") then return nil end
+    local ok, attack = pcall(UnitCanAttack, "player", "target")
+    if ok and not IsSecret(attack) and not attack then return nil end
+    return f
+end
+
 -- The player frame, and the lowest thing that belongs to it: the last bar of its tray (the main power
 -- bar, the druid mana / rage / energy bars) when there is one, so the circles sit under all of them.
 local function PlayerFrame()
@@ -96,22 +110,40 @@ local function PlayerFrame()
 end
 
 local function Update()
+    if container.dragging then return end
     local s = S()
     if not s.enabled or (s.hideWithCrosshair and CrosshairLoaded()) or not UsesComboPoints() then
         container:Hide()
         return
     end
-    local anchor = PlayerFrame()
+    local onTarget = s.anchor == "target"
+    local free = s.anchor == "free"
+    local anchor
+    if free then anchor = UIParent
+    elseif onTarget then anchor = TargetFrame()
+    else anchor = PlayerFrame() end
     if not anchor then container:Hide() return end
     local cur, max = Current()
+    local moving = free and s.unlocked
+    if not cur and moving then cur, max = 0, 5 end
     if not cur then container:Hide() return end
-    if cur <= 0 and not s.showEmpty then container:Hide() return end
+    if cur <= 0 and not s.showEmpty and not moving then container:Hide() return end
 
     local size, gap = s.size or 16, s.gap or 3
     local total = max * size + (max - 1) * gap
     container:SetSize(total, size)
     container:ClearAllPoints()
-    container:SetPoint("TOP", anchor, "BOTTOM", 0, s.offsetY or -8)
+    if free then
+        local fp = type(s.free) == "table" and s.free or DEFAULTS.free
+        container:SetPoint(fp.point or "CENTER", UIParent, fp.point or "CENTER", fp.x or 0, fp.y or 0)
+    elseif onTarget then
+        -- right under the target's health bar, centred on it
+        local slab = anchor.h3zSlab
+        local under = (slab and slab.on and slab.back) or anchor
+        container:SetPoint("TOP", under, "BOTTOM", 0, s.offsetY or -6)
+    else
+        container:SetPoint("TOP", anchor, "BOTTOM", 0, s.offsetY or -8)
+    end
     for i = 1, MAX_DOTS do
         local t = dots[i]
         if i <= max then
@@ -125,9 +157,43 @@ local function Update()
             t:Hide()
         end
     end
+    -- free and unlocked: a frame round the circles; drag it where you want
+    container:EnableMouse(moving and true or false)
+    if moving then
+        if not container.moveBg then
+            container.moveBg = container:CreateTexture(nil, "BACKGROUND")
+            container.moveBg:SetPoint("TOPLEFT", -4, 4)
+            container.moveBg:SetPoint("BOTTOMRIGHT", 4, -4)
+            container.moveBg:SetColorTexture(0.19, 0.82, 1, 0.25)
+        end
+        container.moveBg:Show()
+    elseif container.moveBg then
+        container.moveBg:Hide()
+    end
     container:Show()
 end
 _G.H3z0UI_RefreshComboPoints = Update
+
+container:SetMovable(true)
+container:SetClampedToScreen(true)
+container:RegisterForDrag("LeftButton")
+container:SetScript("OnDragStart", function(self)
+    local s = S()
+    if s.anchor == "free" and s.unlocked and not InCombatLockdown() then self.dragging = true; self:StartMoving() end
+end)
+container:SetScript("OnDragStop", function(self)
+    self:StopMovingOrSizing()
+    self.dragging = nil
+    local s = S()
+    -- kept from the screen's centre, so it stays put at any resolution
+    local cx, cy = self:GetCenter()
+    local ux, uy = UIParent:GetCenter()
+    if cx and ux then
+        local sc = (self:GetEffectiveScale() or 1) / (UIParent:GetEffectiveScale() or 1)
+        s.free = { point = "CENTER", x = math.floor(cx * sc - ux + 0.5), y = math.floor(cy * sc - uy + 0.5) }
+    end
+    Update()
+end)
 
 local f = CreateFrame("Frame")
 for _, e in ipairs({ "PLAYER_LOGIN", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "UPDATE_SHAPESHIFT_FORM",

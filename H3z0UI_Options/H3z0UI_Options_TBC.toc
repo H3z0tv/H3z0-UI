@@ -3,7 +3,7 @@
 ## IconTexture: Interface\AddOns\H3z0UI\assets\icon
 ## Notes: Options window for H3z0 UI
 ## Author: H3z0
-## Version: 0.28.5
+## Version: 0.30.0
 ## Category: User Interface
 ## Group: H3z0UI
 ## RequiredDeps: H3z0UI
@@ -39,6 +39,9 @@ shared.lua
 h3z_compat.lua
 navigation.lua
 shell_v2.lua
+shell_v3.lua
+shell_v4.lua
+motion.lua
 wizard.lua
 # Options-only settings framework, deferred out of the login path. Every
 # consumer reaches these lazily (inside a function) from UI-build code; none
@@ -77,6 +80,7 @@ tiles\help_content.lua
 ..\H3z0UI\core\settings\content\profiles_content.lua
 ..\H3z0UI\core\settings\content\import_export_content.lua
 ..\H3z0UI_ActionBars\actionbars\settings\action_bars.lua
+..\H3z0UI_ActionBars\modern\settings.lua
 ..\H3z0UI_ActionBars\actionbars\settings\action_bars_per_bar.lua
 ..\H3z0UI_ActionBars\actionbars\settings\action_bars_preview_driver.lua
 ..\H3z0UI_ActionBars\actionbars\settings\action_bars_content.lua
@@ -144,6 +148,7 @@ aura_elements_editor.lua
 ..\H3z0UI_Features\features\settings\setup_options.lua
 ..\H3z0UI_Features\features\settings\quickaccess_options.lua
 ..\H3z0UI_Features\features\settings\hovername_options.lua
+..\H3z0UI_Features\features\settings\hitnumbers_options.lua
 ..\H3z0UI_Features\features\settings\herald_options.lua
 ..\H3z0UI_Features\features\settings\dock_options.lua
 ..\H3z0UI_Features\features\settings\arcanum_options.lua
@@ -153,6 +158,7 @@ aura_elements_editor.lua
 ..\H3z0UI_Chat\chat\settings\chat_options.lua
 ..\H3z0UI_Nameplates\nameplates\settings\nameplates_options.lua
 ..\H3z0UI_Nameplates\nameplates\settings\nameplates_quicksetup.lua
+..\H3z0UI_Nameplates\nameplates\settings\h3zplates_settings.lua
 ..\H3z0UI_UnitFrames\unitframes\settings\castbar_options.lua
 ..\H3z0UI_UnitFrames\unitframes\settings\partyframes_options.lua
 ..\H3z0UI_UnitFrames\unitframes\settings\unitframes_options.lua
@@ -162,6 +168,9 @@ tiles\related.lua
 h3z_windows_options.lua
 h3z_cdm_layout_options.lua
 h3z_minimap_layout_options.lua
+live_borrow.lua
+uf_live_preview.lua
+mock_previews.lua
 tiles\h3z0.lua
 tiles\minimap.lua
 tiles\infobar.lua
@@ -175,6 +184,7 @@ tiles\gameplay.lua
 tiles\reminders.lua
 tiles\qol.lua
 tiles\bags.lua
+tiles\tools.lua
 tiles\alts.lua
 tiles\global.lua
 tiles\help.lua

@@ -74,6 +74,22 @@ local function PlaceManually(menu, last, list)
     -- (the menu's own size is left to Blizzard)
 end
 
+-- 0.30.0: "H3z0 UI" in the Esc menu is written in a two-colour gradient of the theme colour
+local function GradientText(text)
+    local C = H3z0UI and H3z0UI.GUI and H3z0UI.GUI.Colors
+    local a = (C and C.accent) or { 0.204, 0.827, 0.6 }
+    local b = (C and C.accentLight) or { 0.431, 0.906, 0.718 }
+    local out, n = {}, #text
+    for i = 1, n do
+        local p = (n > 1) and ((i - 1) / (n - 1)) or 0
+        local r = a[1] + (b[1] - a[1]) * p
+        local g = a[2] + (b[2] - a[2]) * p
+        local bl = a[3] + (b[3] - a[3]) * p
+        out[#out + 1] = string.format("|cff%02x%02x%02x%s|r", math.floor(r * 255), math.floor(g * 255), math.floor(bl * 255), text:sub(i, i))
+    end
+    return table.concat(out)
+end
+
 local function OnInitButtons(menu)
     local g = General()
     local wantOptions = not (g and g.addH3z0UIButton == false)
@@ -81,6 +97,7 @@ local function OnInitButtons(menu)
     local b = GetButtons()
     if not (b.options and b.edit) then return end
 
+    if b.options.SetText then b.options:SetText(GradientText("H3z0 UI")) end
     local last, lastIndex = FindLastButton(menu)
     local list = {}
     for _, info in ipairs({ { b.options, wantOptions }, { b.edit, wantEdit } }) do

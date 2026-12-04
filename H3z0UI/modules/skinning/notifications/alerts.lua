@@ -985,15 +985,25 @@ local function CreateAlertMover()
     end
 
     -- showingFrames ref can't drive a later Layout pass (taint hazard) -- mirrors
+    -- 0.30.0 build 26: the loot roll container stays in the game's bottom container (no RemoveManagedFrame,
+    -- no ignoreFramePositionManager / ignoreInLayout written): those writes from addon code are read by the
+    -- game while it lays out the bottom and right containers in combat, and that layout was then blocked.
+    -- When the game places it, it is put straight back under the alerts.
     if GroupLootContainer then
         GroupLootContainer:EnableMouse(false)
-        C_Timer.After(0, function()
-            if not GroupLootContainer then return end
-            local mgr = GroupLootContainer.layoutParent
-            ns.SafeCallMethodIfPresent("best-effort-style", mgr, "RemoveManagedFrame", GroupLootContainer)
-            GroupLootContainer.ignoreFramePositionManager = true
-            GroupLootContainer.ignoreInLayout = true
-        end)
+        if not GroupLootContainer.h3zAlertHook then
+            GroupLootContainer.h3zAlertHook = true
+            local busy = false
+            hooksecurefunc(GroupLootContainer, "SetPoint", function(self, _, rel)
+                if busy or not alertHolder or rel == alertHolder then return end
+                if InCombatLockdown() and self.IsProtected and self:IsProtected() then return end
+                busy = true
+                self:ClearAllPoints()
+                self:SetPoint(POSITION, alertHolder, ANCHOR_POINT, 0, Y_OFFSET)
+                busy = false
+            end)
+        end
+        PostAlertMove()
     end
 
     if WorldQuestCompleteAlertSystem and LootAlertSystem then

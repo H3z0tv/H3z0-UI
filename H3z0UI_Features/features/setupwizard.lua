@@ -3,7 +3,7 @@
 --
 -- A small step-by-step window that sets H3z0 UI up for the way the player plays:
 --   0. Start from   - keep my settings / fresh H3z0 UI defaults / import a profile string
---   1. Look         - Legacy / Modern / Modern v2 / Modern v3 (preview cards: frame style, rounded corners, window skins)
+--   1. Look         - Legacy / Modern / Modern v2 / Modern v3 / Modern v4 (preview cards: frame style, rounded corners, window skins)
 --   1b. Font        - the H3z0 UI font for everything (preview cards)
 --   2. Device       - PC (mouse + keyboard) or Steam Deck / Handheld (controller, compact HUD)
 --   3. Nameplates   - none / Plater / Platynator / BetterBlizzPlates (strings live in importstrings/)
@@ -214,20 +214,23 @@ end
 -- Step 1: the look
 ---------------------------------------------------------------------------
 local LOOKS = {
-    { value = "classic", label = "Legacy",
+    { value = "classic", label = "Legacy", short = "Square portraits, flat bars, plain windows.",
       desc = "Square portraits beside flat, square bars. Plain chat and damage meter." },
-    { value = "modern", label = "Modern",
+    { value = "modern", label = "Modern", short = "Round portraits, soft shadows, rounded corners.",
       desc = "Round portraits, soft shadows, rounded corners, dark rounded chat and damage meter." },
-    { value = "v2", label = "Modern v2",
+    { value = "v2", label = "Modern v2", short = "Big round portrait, bars with round ends.",
       desc = "Bars start under a big round portrait and end round. Party frames match. Plus all of Modern." },
-    { value = "v3", label = "Modern v3",
-      desc = "Slim bars with a round portrait beside them. Elite badge, execute line and the cast icon in the portrait. Plus all of Modern." },
+    { value = "v3", label = "Modern v3", short = "Box look: coloured bars, big health number.",
+      desc = "Box look: bars in the unit's colour with the name above in capitals, a big health number, class icon and level, and party frames to match. Plus all of Modern." },
+    { value = "v4", label = "Modern v4", short = "Slab look: cut-corner bar, portrait shows your form.",
+      desc = "Slab look: one cut-corner slab with the health bar and a thin power strip, the name over the bar and the level at its end, a portrait in the same shape that can show your shapeshift form. Plus all of Modern." },
 }
 local LOOK_SETTINGS = {
     classic = { fs = false, modern = false, rounded = false, skins = false, party = "classic" },
     modern  = { fs = true, style = "round", modern = true, rounded = true, skins = true, party = "classic" },
     v2      = { fs = true, style = "roundv2", modern = true, rounded = true, skins = true, party = "v2" },
-    v3      = { fs = true, style = "roundv3", modern = true, rounded = true, skins = true, party = "classic" },
+    v3      = { fs = true, style = "roundv3", modern = true, rounded = true, skins = true, party = "box" },
+    v4      = { fs = true, style = "roundv4", modern = true, rounded = true, skins = true, party = "box" },
 }
 
 local function CurrentLook()
@@ -236,6 +239,7 @@ local function CurrentLook()
     if fs and fs.enabled then
         if fs.style == "roundv2" then return "v2" end
         if fs.style == "roundv3" then return "v3" end
+        if fs.style == "roundv4" then return "v4" end
         return "modern"
     end
     local ML = ns.ModernLook
@@ -260,9 +264,20 @@ local function ApplyLook(value, result)
     end
     local WS = ns.WindowSkins
     local ws = WS and WS.GetSettings and WS.GetSettings()
-    if ws then ws.enabled = L.skins end
+    if ws then
+        ws.enabled = L.skins
+        -- Modern v3 (Box) comes with the Box chat and damage meter; the other versions with the slate ones
+        ws.chatStyle = (value == "v3") and "box" or "slate"
+        ws.meterStyle = (value == "v3") and "box" or "slate"
+    end
     local pf = Helpers.GetModuleDB and Helpers.GetModuleDB("partyFrames")
     if type(pf) == "table" then pf.style = L.party end
+    -- the action buttons that go with the look (Action Bars > Button Look can change them after)
+    local prof = Profile()
+    local abg = prof and type(prof.actionBars) == "table" and prof.actionBars.global
+    if type(abg) == "table" then
+        abg.buttonLook = ({ classic = "classic", modern = "modern", v2 = "modern", v3 = "box", v4 = "box" })[value] or abg.buttonLook
+    end
 
     if FS and FS.SetEnabled then pcall(FS.SetEnabled, L.fs) end
     if _G.H3z0UI_RefreshModernLook then pcall(_G.H3z0UI_RefreshModernLook) end
@@ -296,6 +311,45 @@ Setup.ApplyLookNow = function(value)
     return result
 end
 Setup.LOOKS = LOOKS
+
+---------------------------------------------------------------------------
+-- Step 2: the action buttons (Action Bars > Button Look)
+---------------------------------------------------------------------------
+local BUTTON_LOOKS = {
+    { value = "classic", label = "Classic",
+      desc = "The H3z0 button skin: icon in a dark frame with a light gloss." },
+    { value = "modern", label = "Modern",
+      desc = "Rounded tiles on a dark slot with a soft shadow. Goes with Modern and Modern v2." },
+    { value = "box", label = "Box",
+      desc = "Square tiles with a thin black frame and a line in your class colour. Goes with Modern v3 and v4." },
+}
+-- the buttons that go with each look, when no button card was clicked
+local LOOK_BUTTONS = { classic = "classic", modern = "modern", v2 = "modern", v3 = "box", v4 = "box" }
+
+local function ActionBarGlobal()
+    local p = Profile()
+    local ab = p and p.actionBars
+    if type(ab) ~= "table" then return nil end
+    ab.global = type(ab.global) == "table" and ab.global or {}
+    return ab.global
+end
+
+local function CurrentButtons()
+    local look = _G.H3z0UI_ActionButtonLook and _G.H3z0UI_ActionButtonLook()
+    return look or "classic"
+end
+
+local function ApplyButtons(value, result)
+    local g = ActionBarGlobal()
+    if not g then return end
+    g.buttonLook = value
+    if value ~= "classic" then g.skinEnabled = true end
+    if _G.H3z0UI_ApplyModernButtons then pcall(_G.H3z0UI_ApplyModernButtons) end
+    if _G.H3z0UI_ApplyStreamerMode then pcall(_G.H3z0UI_ApplyStreamerMode) end
+    for _, o in ipairs(BUTTON_LOOKS) do
+        if o.value == value then result.lines[#result.lines + 1] = "Action buttons: " .. o.label end
+    end
+end
 
 ---------------------------------------------------------------------------
 -- Step 2: the font (used by everything: frames, bars, chat, tooltips, nameplates, options)
@@ -351,6 +405,8 @@ local function LoadState()
     state.device = device
     state.look = CurrentLook()
     state.lookPicked = false
+    state.buttons = CurrentButtons()
+    state.buttonsPicked = false
     state.font = CurrentFont()
     state.fontPicked = false
     state.scale = s.scale or "compact"
@@ -507,6 +563,11 @@ ApplyChoices = function()
 
     -- 0. Look (only when a card was clicked, so running the wizard again keeps your tweaks)
     if state.lookPicked then ApplyLook(state.look, result) end
+    if state.buttonsPicked then
+        ApplyButtons(state.buttons, result)
+    elseif state.lookPicked and LOOK_BUTTONS[state.look] then
+        ApplyButtons(LOOK_BUTTONS[state.look], result)
+    end
     if state.fontPicked then ApplyFont(state.font, result) end
 
     -- 1. Device
@@ -828,6 +889,79 @@ local function PlayerColor()
     return 0.2, 0.8, 0.4
 end
 
+-- Modern v4: the cut-corner slab with the portrait in the same shape
+local DrawSlabMock
+local HUB = "Interface\\AddOns\\H3z0UI\\assets\\hub\\"
+local function CutMasks(owner, around, c)
+    local out = {}
+    if not owner.CreateMaskTexture then return out end
+    for _, k in ipairs({ "TL", "BR" }) do
+        local m = owner:CreateMaskTexture()
+        m:SetTexture(HUB .. "PlateCut" .. k, "CLAMPTOWHITE", "CLAMPTOWHITE")
+        m:SetSize(c, c)
+        m:SetPoint(k == "TL" and "TOPLEFT" or "BOTTOMRIGHT", around, k == "TL" and "TOPLEFT" or "BOTTOMRIGHT", 0, 0)
+        out[#out + 1] = m
+    end
+    return out
+end
+local function Masked(tex, masks)
+    for _, m in ipairs(masks) do pcall(tex.AddMaskTexture, tex, m) end
+end
+
+DrawSlabMock = function(uf, W, cr, cg, cb)
+    local P, H = 34, 30
+    local pf = CreateFrame("Frame", nil, uf)
+    pf:SetSize(P, P)
+    pf:SetPoint("BOTTOMLEFT", uf, "BOTTOMLEFT", 0, 10)
+    local edge = pf:CreateTexture(nil, "BACKGROUND")
+    edge:SetAllPoints()
+    edge:SetColorTexture(cr, cg, cb, 1)
+    Masked(edge, CutMasks(pf, pf, 7))
+    local pic = pf:CreateTexture(nil, "ARTWORK")
+    pic:SetPoint("TOPLEFT", 1, -1)
+    pic:SetPoint("BOTTOMRIGHT", -1, 1)
+    pcall(SetPortraitTexture, pic, "player", true)
+    pic:SetTexCoord(0.12, 0.88, 0.12, 0.88)
+    Masked(pic, CutMasks(pf, pic, 6))
+
+    local slab = CreateFrame("Frame", nil, uf)
+    slab:SetPoint("BOTTOMLEFT", pf, "BOTTOMRIGHT", 4, (P - H) / 2)
+    slab:SetPoint("RIGHT", uf, "RIGHT", -2, 0)
+    slab:SetHeight(H)
+    local sw = W - 20 - P - 6
+    local border = slab:CreateTexture(nil, "BACKGROUND", nil, -8)
+    border:SetPoint("TOPLEFT", -1, 1)
+    border:SetPoint("BOTTOMRIGHT", 1, -1)
+    border:SetColorTexture(0, 0, 0, 1)
+    local trough = slab:CreateTexture(nil, "BACKGROUND", nil, -6)
+    trough:SetAllPoints()
+    trough:SetColorTexture(0.063, 0.071, 0.087, 1)
+    local hp = slab:CreateTexture(nil, "ARTWORK")
+    hp:SetPoint("TOPLEFT")
+    hp:SetSize(sw * 0.72, 20)
+    hp:SetColorTexture(cr, cg, cb, 1)
+    local pw = slab:CreateTexture(nil, "ARTWORK")
+    pw:SetPoint("TOPLEFT", 0, -21)
+    pw:SetSize(sw * 0.55, H - 21)
+    pw:SetColorTexture(0.1, 0.35, 0.9, 1)
+    Masked(border, CutMasks(slab, border, 8))
+    local cuts = CutMasks(slab, slab, 7)
+    for _, t in ipairs({ trough, hp, pw }) do Masked(t, cuts) end
+    local name = slab:CreateFontString(nil, "OVERLAY")
+    name:SetFont(HUB .. "Barlow-SemiBold.ttf", 11, "OUTLINE")
+    name:SetPoint("BOTTOMLEFT", slab, "TOPLEFT", 2, 2)
+    name:SetText(UnitName("player") or "Player")
+    local lvl = slab:CreateFontString(nil, "OVERLAY")
+    lvl:SetFont(HUB .. "Barlow-SemiBold.ttf", 10, "OUTLINE")
+    lvl:SetPoint("BOTTOMRIGHT", slab, "TOPRIGHT", -2, 2)
+    lvl:SetTextColor(0.59, 0.64, 0.72)
+    lvl:SetText(UnitLevel("player") or "")
+    local num = slab:CreateFontString(nil, "OVERLAY")
+    num:SetFont(HUB .. "Barlow-SemiBold.ttf", 10, "OUTLINE")
+    num:SetPoint("RIGHT", slab, "TOPRIGHT", -7, -10)
+    num:SetText("72%")
+end
+
 local function DrawLookPreview(pv, look, ar, ag, ab)
     local Round = ns.Round
     local cr, cg, cb = PlayerColor()
@@ -838,6 +972,9 @@ local function DrawLookPreview(pv, look, ar, ag, ab)
     local uf = CreateFrame("Frame", nil, pv)
     uf:SetSize(W - 20, 64)
     uf:SetPoint("TOP", 0, -14)
+    if look == "v4" then
+        DrawSlabMock(uf, W, cr, cg, cb)
+    else
     local barH = (look == "v3") and 14 or 22
     local pSize = (look == "v2" and 44) or (look == "v3" and 46) or 34
     local barLeft = (look == "v2") and (pSize / 2) or (look == "v3" and (pSize + 3)) or (pSize + 4)
@@ -941,6 +1078,8 @@ local function DrawLookPreview(pv, look, ar, ag, ab)
         end
     end
 
+    end
+
     -- window mock (damage meter)
     local wy = -92
     local win
@@ -1025,6 +1164,117 @@ local function MakeFontCard(parent, w, h, o, ar, ag, ab, onClick)
     return b
 end
 
+-- A card with a row of drawn action buttons in one Button Look
+local SAMPLE_ICONS = {
+    "Interface\\Icons\\INV_Sword_04", "Interface\\Icons\\Spell_Nature_Lightning",
+    "Interface\\Icons\\Spell_Holy_FlashHeal", "Interface\\Icons\\Ability_Warrior_Charge",
+}
+local function DrawButtonsPreview(pv, look)
+    local cr, cg, cb = PlayerColor()
+    local S, GAP = 32, 4
+    local total = #SAMPLE_ICONS * S + (#SAMPLE_ICONS - 1) * GAP
+    local x0 = (pv:GetWidth() - total) / 2
+    for i, path in ipairs(SAMPLE_ICONS) do
+        local b = CreateFrame("Frame", nil, pv)
+        b:SetSize(S, S)
+        b:SetPoint("TOPLEFT", pv, "TOPLEFT", x0 + (i - 1) * (S + GAP), -24)
+        local icon = b:CreateTexture(nil, "ARTWORK")
+        icon:SetTexture(path)
+        icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        if look == "classic" then
+            local bg = b:CreateTexture(nil, "BACKGROUND")
+            bg:SetAllPoints(); bg:SetColorTexture(0, 0, 0, 1)
+            icon:SetAllPoints(b)
+            local n = b:CreateTexture(nil, "OVERLAY", nil, 1)
+            n:SetAllPoints(b)
+            n:SetTexture("Interface\\AddOns\\H3z0UI\\assets\\iconskin\\Normal")
+            n:SetVertexColor(0, 0, 0, 1)
+            local gl = b:CreateTexture(nil, "OVERLAY", nil, 2)
+            gl:SetAllPoints(b)
+            gl:SetTexture("Interface\\AddOns\\H3z0UI\\assets\\iconskin\\Gloss")
+            gl:SetBlendMode("ADD")
+            gl:SetVertexColor(1, 1, 1, 0.3)
+        else
+            local Round = ns.Round
+            local box = look == "box"
+            for k, a in ipairs({ 0.32, 0.14, 0.05 }) do
+                local t = b:CreateTexture(nil, "BACKGROUND", nil, -8)
+                t:SetColorTexture(0, 0, 0, a)
+                t:SetPoint("TOPLEFT", -k, k - 1); t:SetPoint("BOTTOMRIGHT", k, -k - 1)
+                if not box and Round and Round.Mask and Round.SquareMask then
+                    pcall(function() Round.Mask(t, Round.SquareMask(b, t, 0, "h3zWzSh" .. k), true) end)
+                end
+            end
+            local edge = b:CreateTexture(nil, "BORDER")
+            edge:SetAllPoints()
+            local sb = (Round and Round.SLATE_BORDER) or { 0.2, 0.22, 0.26 }
+            if box then edge:SetColorTexture(0, 0, 0, 1) else edge:SetColorTexture(sb[1], sb[2], sb[3], 1) end
+            icon:SetPoint("TOPLEFT", 1, -1); icon:SetPoint("BOTTOMRIGHT", -1, 1)
+            if not box and Round and Round.Mask and Round.SquareMask then
+                pcall(function()
+                    Round.Mask(edge, Round.SquareMask(b, b, 0, "h3zWzO"), true)
+                    Round.Mask(icon, Round.SquareMask(b, b, 1, "h3zWzI"), true)
+                end)
+            end
+            if box then
+                local a = b:CreateTexture(nil, "OVERLAY")
+                a:SetTexture(WHITE)
+                a:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT"); a:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT")
+                a:SetHeight(2)
+                local ok = CreateColor and pcall(a.SetGradient, a, "HORIZONTAL", CreateColor(cr, cg, cb, 0.95), CreateColor(cr, cg, cb, 0.25))
+                if not ok then a:SetVertexColor(cr, cg, cb, 0.85) end
+            end
+        end
+        local key = b:CreateFontString(nil, "OVERLAY")
+        key:SetFont(FONT, 9, "OUTLINE")
+        key:SetPoint("TOPRIGHT", -2, -2)
+        key:SetText(tostring(i))
+    end
+end
+
+local function MakeButtonsCard(parent, w, h, o, ar, ag, ab, onClick)
+    local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+    b:SetSize(w, h)
+    b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    local pv = CreateFrame("Frame", nil, b)
+    pv:SetPoint("TOPLEFT", 1, -1)
+    pv:SetSize(w - 2, 80)
+    local pbg = pv:CreateTexture(nil, "BACKGROUND", nil, -8)
+    pbg:SetAllPoints()
+    pbg:SetColorTexture(0.025, 0.03, 0.045, 1)
+    pcall(DrawButtonsPreview, pv, o.value)
+    b.title = MakeText(b, 14, 0.92, 0.94, 0.97, "")
+    b.title:SetPoint("TOPLEFT", pv, "BOTTOMLEFT", 10, -10)
+    b.title:SetText(o.label)
+    b.desc = MakeText(b, 10, 0.6, 0.65, 0.7)
+    b.desc:SetPoint("TOPLEFT", b.title, "BOTTOMLEFT", 0, -5)
+    b.desc:SetPoint("RIGHT", b, "RIGHT", -10, 0)
+    b.desc:SetText(o.desc)
+    b.desc:SetWordWrap(true)
+    local tick = MakeText(b, 10, ar, ag, ab)
+    tick:SetPoint("BOTTOMRIGHT", -10, 8)
+    tick:SetJustifyH("RIGHT")
+    function b:SetSelected(sel)
+        self.selected = sel and true or false
+        if sel then
+            self:SetBackdropColor(ar * 0.16 + 0.05, ag * 0.16 + 0.07, ab * 0.16 + 0.1, 1)
+            self:SetBackdropBorderColor(ar, ag, ab, 1)
+            tick:SetText("SELECTED")
+        else
+            self:SetBackdropColor(0.08, 0.11, 0.17, 1)
+            self:SetBackdropBorderColor(0.2, 0.25, 0.3, 1)
+            tick:SetText("")
+        end
+    end
+    b:SetScript("OnEnter", function(self)
+        if not self.selected then self:SetBackdropBorderColor(ar, ag, ab, 0.6) end
+    end)
+    b:SetScript("OnLeave", function(self) self:SetSelected(self.selected) end)
+    b:SetScript("OnClick", onClick)
+    b:SetSelected(false)
+    return b
+end
+
 local function MakeLookCard(parent, w, h, o, ar, ag, ab, onClick)
     local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
     b:SetSize(w, h)
@@ -1043,7 +1293,8 @@ local function MakeLookCard(parent, w, h, o, ar, ag, ab, onClick)
     b.desc = MakeText(b, 10, 0.6, 0.65, 0.7)
     b.desc:SetPoint("TOPLEFT", b.title, "BOTTOMLEFT", 0, -5)
     b.desc:SetPoint("RIGHT", b, "RIGHT", -10, 0)
-    b.desc:SetText(o.desc)
+    -- narrow cards (five looks) take the short text
+    b.desc:SetText((w < 120 and o.short) or o.desc)
     b.desc:SetWordWrap(true)
     local tick = MakeText(b, 10, ar, ag, ab)
     tick:SetPoint("BOTTOMRIGHT", -10, 8)
@@ -1074,10 +1325,11 @@ end
 -- The window
 ---------------------------------------------------------------------------
 local wizard
-local TOTAL_STEPS = 9
+local TOTAL_STEPS = 10
 local STEP_TITLES = {
     "Where do you start from?",
     "Pick your look",
+    "Pick your action buttons",
     "Pick your font",
     "How do you play?",
     "UI scale",
@@ -1108,7 +1360,7 @@ local function RefreshScalePage(f)
         if f.scaleCards[key] then f.scaleCards[key].status:SetText(string.format("%.2f", preset.scale)) end
     end
     f.scaleNote:SetText(state.device == "handheld"
-        and "Steam Deck / Handheld uses its own scale (step 4) - this one is for PC play."
+        and "Steam Deck / Handheld uses its own scale (step 5) - this one is for PC play."
         or "Fine-tune it later in General > UI Scale.")
 end
 
@@ -1118,6 +1370,14 @@ end
 
 local function RefreshLookPage(f)
     for value, card in pairs(f.lookCards) do card:SetSelected(state.look == value) end
+end
+
+local function RefreshButtonsPage(f)
+    -- until a card is clicked, the buttons that go with the picked look are shown as the pick
+    if not state.buttonsPicked and state.lookPicked and LOOK_BUTTONS[state.look] then
+        state.buttons = LOOK_BUTTONS[state.look]
+    end
+    for value, card in pairs(f.buttonCards) do card:SetSelected(state.buttons == value) end
 end
 
 local function RefreshFontPage(f)
@@ -1201,10 +1461,65 @@ local function BuildDoneText(f, result)
     f.reloadBtn:SetShown(result.needReload)
 end
 
+-- 0.30.0: motion for the wizard (pages slide in, the progress bar glides, the window fades in)
+local function Motion(owner, key, duration, onUpdate, onFinish)
+    local UK = ns.UIKit
+    local gui = H3z0UI and H3z0UI.GUI
+    local on = not (gui and gui.IsOptionsMotionEnabled) or gui:IsOptionsMotionEnabled()
+    if on and UK and UK.AnimateValue then
+        UK.AnimateValue(owner, key, { fromValue = 0, toValue = 1, duration = duration,
+            onUpdate = function(o, _, p) onUpdate(o, 1 - (1 - p) ^ 3) end, onFinish = onFinish })
+    else
+        onUpdate(owner, 1)
+        if onFinish then onFinish(owner) end
+    end
+end
+
+local function Greeting()
+    local h = tonumber(date("%H")) or 12
+    local part = (h < 5 and "Good night") or (h < 12 and "Good morning") or (h < 18 and "Good afternoon") or "Good evening"
+    local name = UnitName("player") or ""
+    local _, class = UnitClass("player")
+    local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if c then name = string.format("|cff%02x%02x%02x%s|r", c.r * 255, c.g * 255, c.b * 255, name) end
+    return part .. ", " .. name
+end
+
 local function ShowStep(f, step)
+    local from = f.step
     f.step = step
     for i, page in ipairs(f.pages) do page:SetShown(i == step) end
-    f.stepTitle:SetText(STEP_TITLES[step])
+    -- the new page slides in from the side you are going to
+    local page = f.pages[step]
+    if page and from and from ~= step then
+        if not page._h3zHome then
+            local p1, rel, p2, x, y = page:GetPoint(1)
+            page._h3zHome = { p1, rel, p2, x or 0, y or 0 }
+        end
+        local h = page._h3zHome
+        local dir = (step > from) and 1 or -1
+        Motion(page, "wizpage", 0.22, function(pg, e)
+            pg:SetAlpha(e)
+            pg:SetPoint(h[1], h[2], h[3], h[4] + dir * 24 * (1 - e), h[5])
+        end, function(pg) pg:SetAlpha(1) pg:SetPoint(h[1], h[2], h[3], h[4], h[5]) end)
+    end
+    -- progress bar
+    if f.progressFill and f.progressTrack then
+        local total = TOTAL_STEPS + 1
+        local target = math.min(1, step / total)
+        local start = f.progressAt or 0
+        Motion(f.progressFill, "wizprog", 0.35, function(fill, e)
+            local w = (f.progressTrack:GetWidth() or 0) * (start + (target - start) * e)
+            fill:SetWidth(math.max(1, w))
+        end)
+        f.progressAt = target
+    end
+    -- 0.30.0: the first step greets you by name, in your class colour
+    if step == 1 then
+        f.stepTitle:SetText(Greeting() .. "  -  " .. (STEP_TITLES[1] or ""))
+    else
+        f.stepTitle:SetText(STEP_TITLES[step])
+    end
     if step <= TOTAL_STEPS then
         f.stepCount:SetText(string.format("STEP %d OF %d", step, TOTAL_STEPS))
     else
@@ -1224,7 +1539,7 @@ local function ShowStep(f, step)
     f.back:SetDisabledLook(step == 1)
     f.next.label:SetText(step == TOTAL_STEPS and "Apply & finish" or "Next")
 
-    local refresh = ({ RefreshProfilePage, RefreshLookPage, RefreshFontPage, RefreshDevicePage, RefreshScalePage,
+    local refresh = ({ RefreshProfilePage, RefreshLookPage, RefreshButtonsPage, RefreshFontPage, RefreshDevicePage, RefreshScalePage,
         RefreshNameplatePage, RefreshFeaturePage, RefreshExtrasPage, RefreshLayoutPage })[step]
     if refresh then refresh(f) end
 end
@@ -1344,6 +1659,22 @@ local function CreateWizard()
         f.dots[i] = d
     end
 
+    -- 0.30.0: a two-colour progress bar under the header that glides to the step you are on
+    do
+        local track = f:CreateTexture(nil, "ARTWORK")
+        track:SetPoint("TOPLEFT", f, "TOPLEFT", 18, -84)
+        track:SetPoint("TOPRIGHT", f, "TOPRIGHT", -18, -84)
+        track:SetHeight(3)
+        track:SetColorTexture(1, 1, 1, 0.07)
+        local fill = f:CreateTexture(nil, "OVERLAY")
+        fill:SetPoint("TOPLEFT", track, "TOPLEFT", 0, 0)
+        fill:SetHeight(3)
+        fill:SetWidth(1)
+        fill:SetColorTexture(1, 1, 1, 1)
+        fill:SetGradient("HORIZONTAL", CreateColor(ar, ag, ab, 1), CreateColor(lr, lg, lb, 1))
+        f.progressTrack, f.progressFill, f.progressAt = track, fill, 0
+    end
+
     -- Pages
     local PAGE_W = 540
     local function NewPage()
@@ -1354,10 +1685,10 @@ local function CreateWizard()
         return page
     end
     local P = {
-        profile = NewPage(), look = NewPage(), font = NewPage(), device = NewPage(), scale = NewPage(),
+        profile = NewPage(), look = NewPage(), buttons = NewPage(), font = NewPage(), device = NewPage(), scale = NewPage(),
         np = NewPage(), features = NewPage(), extras = NewPage(), layout = NewPage(), done = NewPage(),
     }
-    f.pages = { P.profile, P.look, P.font, P.device, P.scale, P.np, P.features, P.extras, P.layout, P.done }
+    f.pages = { P.profile, P.look, P.buttons, P.font, P.device, P.scale, P.np, P.features, P.extras, P.layout, P.done }
 
     -- Page: start from (profile)
     do
@@ -1465,7 +1796,8 @@ local function CreateWizard()
         intro:SetWidth(PAGE_W)
         intro:SetText("How should H3z0 UI look? Each style changes the unit frames, corners and window skins together - every part can be changed later.")
         f.lookCards = {}
-        local CW, CH, GAP = 126, 318, 10
+        local GAP, CH = 10, 318
+        local CW = math.min(126, math.floor((PAGE_W - GAP * (#LOOKS - 1)) / #LOOKS))
         for i, o in ipairs(LOOKS) do
             local card = MakeLookCard(page, CW, CH, o, ar, ag, ab, function()
                 state.look = o.value
@@ -1479,6 +1811,30 @@ local function CreateWizard()
         note:SetPoint("BOTTOMLEFT", 0, 0)
         note:SetWidth(PAGE_W)
         note:SetText("Not sure? Pick one and press Next - nothing changes until the last step.")
+    end
+
+    -- Page: action buttons (preview cards)
+    do
+        local page = P.buttons
+        local intro = MakeText(page, 11, 0.85, 0.88, 0.92)
+        intro:SetPoint("TOPLEFT", 0, 0)
+        intro:SetWidth(PAGE_W)
+        intro:SetText("How should your action buttons look? Change it any time in Action Bars > General > Button Look, where the Live Preview shows it. Streamer Mode works on all of them.")
+        f.buttonCards = {}
+        local CW, CH, GAP = 173, 200, 10
+        for i, o in ipairs(BUTTON_LOOKS) do
+            local card = MakeButtonsCard(page, CW, CH, o, ar, ag, ab, function()
+                state.buttons = o.value
+                state.buttonsPicked = true
+                RefreshButtonsPage(f)
+            end)
+            card:SetPoint("TOPLEFT", (i - 1) * (CW + GAP), -40)
+            f.buttonCards[o.value] = card
+        end
+        local note = MakeText(page, 10, 0.6, 0.65, 0.7)
+        note:SetPoint("BOTTOMLEFT", 0, 0)
+        note:SetWidth(PAGE_W)
+        note:SetText("The buttons that go with your look are picked for you - click another card to change it.")
     end
 
     -- Page 2: font (preview cards, each written in its own font)
@@ -1722,6 +2078,9 @@ function Setup.Show()
     LoadState()
     if not wizard then wizard = CreateWizard() end
     wizard:Show()
+    Motion(wizard, "wizopen", 0.25, function(w, e) w:SetAlpha(0.1 + 0.9 * e) end, function(w) w:SetAlpha(1) end)
+    wizard.step = nil
+    wizard.progressAt = 0
     ShowStep(wizard, 1)
 end
 

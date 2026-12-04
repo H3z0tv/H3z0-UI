@@ -75,8 +75,35 @@ end
 
 -- frames that have no parent at all (some icons and bars are made that way) are
 -- not under UIParent: one pass over every frame when the menu opens
+local orphanList, orphanScanAt = {}, 0
+local function FadeOrphan(f)
+    local okS, shown = pcall(f.IsShown, f)
+    if okS and shown and not (issecretvalue and issecretvalue(shown)) then
+        local ok, al = pcall(f.GetAlpha, f)
+        if ok and al and not (issecretvalue and issecretvalue(al)) and al > 0
+            and pcall(f.SetAlpha, f, 0) then
+            faded[f] = al
+            Hook(f)
+        end
+    end
+end
+
+-- walking every frame in the game is slow (it freezes the game for a moment), so the
+-- full pass runs at most once every two minutes; in between only the frames it found are used
 local function SweepOrphans()
     if not EnumerateFrames then return end
+    local now = GetTime()
+    if now - orphanScanAt < 120 and orphanScanAt > 0 then
+        busy = true
+        for i = 1, #orphanList do
+            local f = orphanList[i]
+            if not keepSet[f] then FadeOrphan(f) end
+        end
+        busy = false
+        return
+    end
+    orphanScanAt = now
+    wipe(orphanList)
     busy = true
     local f = EnumerateFrames()
     while f do
@@ -84,15 +111,8 @@ local function SweepOrphans()
             and not (f.IsForbidden and f:IsForbidden()) then
             local okP, parent = pcall(f.GetParent, f)
             if okP and parent == nil then
-                local okS, shown = pcall(f.IsShown, f)
-                if okS and shown and not (issecretvalue and issecretvalue(shown)) then
-                    local ok, al = pcall(f.GetAlpha, f)
-                    if ok and al and not (issecretvalue and issecretvalue(al)) and al > 0
-                        and pcall(f.SetAlpha, f, 0) then
-                        faded[f] = al
-                        Hook(f)
-                    end
-                end
+                orphanList[#orphanList + 1] = f
+                FadeOrphan(f)
             end
         end
         f = EnumerateFrames(f)
@@ -102,6 +122,7 @@ end
 
 -- what was still visible after the fade (for /h3z0ui menuscan)
 local lastLeft = {}
+local armedScan = false
 local function Describe(f)
     local parts, cur, n = {}, f, 0
     while cur and n < 5 do
@@ -141,7 +162,11 @@ local function RecordLeftovers()
         f = EnumerateFrames(f)
     end
 end
-_G.H3z0UI_GameMenuLeftovers = function() return lastLeft end
+-- the scan walks every frame, so it only runs after /h3z0ui menuscan arm
+_G.H3z0UI_GameMenuLeftovers = function(arm)
+    if arm then armedScan = true end
+    return lastLeft, armedScan
+end
 
 -- windows that open while the menu is up: a light check twice a second
 local watcher = CreateFrame("Frame")
@@ -167,7 +192,10 @@ local function FadeOut()
     -- (the minimap is protected in combat: then it is left alone, and nothing is called)
     local mm = _G.Minimap
     if mm and not InCombatLockdown() and mm.IsShown and mm:IsShown() and pcall(mm.Hide, mm) then minimapHidden = true end
-    C_Timer.After(0.3, function() if active then pcall(RecordLeftovers) end end)
+    if armedScan then
+        armedScan = false
+        C_Timer.After(0.3, function() if active then pcall(RecordLeftovers) end end)
+    end
     watcher:Show()
 end
 

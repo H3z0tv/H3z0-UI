@@ -453,24 +453,7 @@ local function BuildAutomation(L, generalDB)
         { description = ns.L["Automatically accept resurrection offers outside instances. Delves and scenarios stay manual."] .. "\n\n" .. resurrectionHelp })
     s.AddRow(row(s.frame, ns.L["Auto Accept Resurrection in PvP"], pvpResW), row(s.frame, ns.L["Auto Accept Resurrection in Open World"], worldResW))
 
-    local questW = GUI:CreateFormCheckbox(s.frame, nil, "autoAcceptQuest", generalDB, nil,
-        { description = ns.L["Automatically accept quests from NPCs without requiring a click."] })
-    local turnInW = GUI:CreateFormCheckbox(s.frame, nil, "autoTurnInQuest", generalDB, nil,
-        { description = ns.L["Automatically hand in completed quests and pick the only available reward when applicable."] })
-    s.AddRow(row(s.frame, ns.L["Auto Accept Quests"], questW), row(s.frame, ns.L["Auto Turn-In Quests"], turnInW))
-
-    local gossipW = GUI:CreateFormCheckbox(s.frame, nil, "autoSelectGossip", generalDB, nil,
-        { description = ns.L["When an NPC gossip has a single option, pick it automatically so you skip the popup."] })
-    local pauseW = GUI:CreateFormCheckbox(s.frame, nil, "questHoldShift", generalDB, nil,
-        { description = ns.L["Hold Shift while interacting to temporarily disable the quest and gossip automations above."] })
-    s.AddRow(row(s.frame, ns.L["Auto Select Single Gossip Option"], gossipW), row(s.frame, ns.L["Hold Shift to Pause Quest/Gossip Automation"], pauseW))
-    -- Lorekeeper shows every quest and gossip itself: these are off while it is on
-    if _G.H3z0UI_LorekeeperActive and _G.H3z0UI_LorekeeperActive() then
-        local reason = "Off while Lorekeeper is on: every quest and gossip goes through Lorekeeper."
-        for _, w in ipairs({ questW, turnInW, gossipW, pauseW }) do
-            if w and w.SetEnabled then pcall(w.SetEnabled, w, false, reason) end
-        end
-    end
+    -- 0.30.0: quest automation (auto accept / turn in / gossip / hold Shift) moved to Quests > Quest Automation
 
     local keyW = GUI:CreateFormCheckbox(s.frame, nil, "autoInsertKey", generalDB, nil,
         { description = ns.L["Automatically place your Mythic+ keystone into the font of power when you open the keystone window."] })
@@ -1056,7 +1039,17 @@ local function BuildQuiPanel(L, db)
         local motionW = GUI:CreateFormCheckbox(s.frame, nil, "optionsMotion", db.general, function()
             if GUI.RefreshOptionsMotion then GUI:RefreshOptionsMotion() end
         end, { description = ns.L["Use brief animations when navigating the options panel. Disable for reduced motion."] })
-        s.AddRow(row(s.frame, ns.L["Animate Options"], motionW))
+        if db.general.optionsFont == nil then db.general.optionsFont = "Inter" end
+        local fontW = GUI:CreateFormDropdown(s.frame, nil, {
+            { value = "Inter", text = "Inter (H3z0 UI menu font)" },
+            { value = "Poppins Medium", text = "Poppins" },
+            { value = "H3z0UI", text = "H3z0UI" },
+            { value = "Expressway", text = "Expressway" },
+            { value = "game", text = "Same as the game's UI font" },
+        }, "optionsFont", db.general, function()
+            print("|cff60a5faH3z0 UI:|r The options font changes everywhere after a /reload.")
+        end, { description = "Font of the H3z0 UI options window. Reload to see it on every page." })
+        s.AddRow(row(s.frame, ns.L["Animate Options"], motionW), row(s.frame, "Options Font", fontW))
     end
     L.closeSection(s)
 end

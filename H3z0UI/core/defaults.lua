@@ -21,17 +21,31 @@ local function NameplateTypeDefaults(renderMode)
             precision = 0,
             bothFormat = "bar",
             hidePercentSymbol = false,
+            hideFull = false,
             point = "RIGHT",
             relativePoint = "RIGHT",
             offsetX = -2,
             offsetY = 0,
             justify = "RIGHT",
         },
+        -- 0.28.8: an extra Health % text that can go anywhere around the bar
+        percentText = {
+            enabled = false,
+            position = "LEFT",
+            size = 10,
+            color = { 1, 1, 1 },
+            precision = 0,
+            hideSymbol = false,
+            hideFull = false,
+            offsetX = 0,
+            offsetY = 0,
+        },
         name = {
             enabled = true,
             size = 11,
             color = { 1, 1, 1 },
             truncateLength = 28,
+            showLastName = true,
             classColorPlayers = true,
             point = "BOTTOM",
             relativePoint = "TOP",
@@ -45,13 +59,17 @@ local function NameplateTypeDefaults(renderMode)
             color = { 0.7, 0.7, 0.7 },
         },
         power = {
-            enabled = false,
+            enabled = renderMode ~= "nameonly",
+            anchor = "below",   -- "below", "above", "left", "right" of the health bar
             size = 10,
             spacing = 3,
+            offsetX = 0,
             offsetY = -2,
         },
         level = {
-            enabled = false,
+            -- 0.28.8: the level is shown on every plate type (like version 1), not only
+            -- on the one type it was switched on for; friendly name-only plates excepted
+            enabled = renderMode ~= "nameonly",
             size = 9,
             showClassification = false,
             classificationSize = 14,
@@ -61,7 +79,9 @@ local function NameplateTypeDefaults(renderMode)
             offsetY = 0,
         },
         questIcon = {
-            enabled = false,
+            -- 0.28.8: on, with the "!" / tick marker of version 1
+            enabled = true,
+            style = "mark",
             size = 18,
             position = "LEFT",
         },
@@ -144,7 +164,9 @@ local function NameplateTypeDefaults(renderMode)
         },
         highlight = {
             targetGlow = true,
-            targetStyle = "wash",
+            -- 0.28.8: a thin border instead of the big glow wash
+            targetStyle = "border",
+            targetThickness = 2,
             targetGlowColor = { 0.412, 0.667, 1.0 },
             targetGlowAlpha = 1.0,
             focusGlow = false,
@@ -350,7 +372,7 @@ local defaults = {
             autoTurnInQuest = false,
             questHoldShift = true,
             fastAutoLoot = true,
-            autoSelectGossip = true,
+            autoSelectGossip = false,   -- off by default
             autoCombatLog = false,
             autoCombatLogRaid = false,
             autoDeleteConfirm = true,
@@ -1952,6 +1974,8 @@ local defaults = {
             engine = "owned",
             global = {
                 skinEnabled = true,
+                buttonLook = "auto",
+                boxAccent = true,
                 iconSize = 36,
                 iconZoom = 0.05,
                 showBackdrop = true,
@@ -2927,8 +2951,14 @@ local defaults = {
             },
         },
 
+        -- 0.28.8: which H3z0 UI nameplates run: "v1" (H3z0 Plates) or "v2" (Modern)
+        nameplateVersion = "v1",
         nameplates = {
             enabled = false,
+            -- 0.28.8: v2 uses the colours of version 1 (H3z0 Plates)
+            useH3z0Colors = true,
+            -- 0.28.8: one look for every enemy (bosses, elites, minor, pets, enemy players)
+            linkEnemyTypes = true,
 
             types = {
                 enemyPlayer  = NameplateTypeDefaults(),
@@ -2940,6 +2970,7 @@ local defaults = {
             },
             friendly = {
                 enabled = true,
+                serviceIcons = true,   -- 0.28.8: service icons above friendly NPC names
                 showInWorld = true,
                 showInInstances = "never",
                 showNPCs = true,
@@ -2954,7 +2985,9 @@ local defaults = {
             },
             layout = {
                 scale = 1.0,
-                targetScale = 1.0,
+                -- 0.28.8: the target is bigger and zooms smoothly (like version 1)
+                targetScale = 1.2,
+                targetSmooth = true,
                 verticalOffset = 0,
             },
 

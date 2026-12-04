@@ -13,7 +13,7 @@ function V2.Register(frame)
         id = "chat_tooltips",
         icon = "T",
         name = ns.L["Tooltips"],
-        
+        preview = ns.H3z0UI_MockPreviews and ns.H3z0UI_MockPreviews.Tooltip,
         subPages = {
             {
                 id = "tooltips",

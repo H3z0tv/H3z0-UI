@@ -986,7 +986,8 @@ local h3zDefaults = {
         },
 
         -- Lorekeeper (0.26.22): style "scroll" (parchment scroll on the right instead
-        -- of the gossip / quest windows) or "window" (the normal windows + extras)
+        -- of the gossip / quest windows), "chronicle" (0.28.7: a wide dark box at the
+        -- bottom with the NPC portrait) or "window" (the normal windows + extras)
         lorekeeper = {
             enabled = true, setupDone = false, style = "scroll",
             camera = true, cameraDistance = 4,
@@ -1002,6 +1003,7 @@ local h3zDefaults = {
             hideNames = false, cameraFocus = true, markBestWeapon = true, waitingLast = true,
             fonts = true,
             npcWidth = 0, npcHeight = 0, questWidth = 0, questHeight = 0,
+            chrWidth = 1000, chrMinHeight = 230, chrBottom = 70, chrAlpha = 0.92, chrPortrait = true,
         },
 
         -- Herald (0.25.7): cinematic banners for zones, level ups, achievements,
@@ -1029,6 +1031,7 @@ local h3zDefaults = {
         dock = {
             enabled = false,
             hideBlizzardMenus = true,
+            hideBagBar = true,
             hideInCombat = false,
             iconSize = 20, iconGap = 10, pillGap = 8,
             scale = 1, offsetY = -10,
@@ -1080,6 +1083,8 @@ local h3zDefaults = {
             -- Global settings (apply to all bars)
             global = {
                 skinEnabled = true,         -- Apply button skinning
+                buttonLook = "auto",        -- auto (follows Modern Look) / classic / modern / box
+                boxAccent = true,           -- Box buttons: class colour line along the bottom
                 iconSize = 36,              -- Base icon size (36x36)
                 iconZoom = 0.05,            -- Icon texture crop (0.05-0.15)
                 showBackdrop = true,        -- Show backdrop behind icons

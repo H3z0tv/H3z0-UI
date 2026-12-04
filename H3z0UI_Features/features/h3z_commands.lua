@@ -193,13 +193,111 @@ COMMANDS["rcscan"] = function()
     for o, n in pairs(owners) do Say(n .. "x  " .. o) end
 end
 
-COMMANDS["menuscan"] = function()
-    -- open the Esc menu once, close it, then type this: lists what stayed visible
+COMMANDS["menuscan"] = function(arg)
+    -- /h3z0ui menuscan arm, then open the Esc menu once and close it, then /h3z0ui menuscan again
     local fn = _G.H3z0UI_GameMenuLeftovers
-    local list = fn and fn() or {}
-    Say("still visible the last time the Esc menu was open: " .. #list)
+    if not fn then Say("The Esc menu fade is not loaded.") return end
+    if arg and tostring(arg):lower():find("arm") then
+        fn(true)
+        Say("ready: open the Esc menu once, close it, then type /h3z0ui menuscan")
+        return
+    end
+    local list = fn()
+    Say("still visible the last time it was scanned: " .. #list .. "  (/h3z0ui menuscan arm starts a new scan)")
     for i, s in ipairs(list) do Say(i .. ". " .. s) end
 end
+
+-- /h3z0ui bagnodes: for a controller cursor. Lists the item buttons of the bag window and what else
+-- lies over them, with the mouse switched on (the cursor stops on those too).
+local bagnodesAt = 0
+COMMANDS["bagnodes"] = function()
+    -- the command reaches this function more than once per typing: once a second is enough
+    local now = GetTime()
+    if now - bagnodesAt < 1 then return end
+    bagnodesAt = now
+    local ok, err = pcall(COMMANDS.bagnodesRun)
+    if not ok then Say("bagnodes failed: " .. tostring(err)) end
+end
+COMMANDS["bagnodesRun"] = function()
+    -- Midnight can hand back "secret" values that may not be tested: ask safely, a secret counts as "no"
+    local function Q(f, method, ...)
+        local fn = f and f[method]
+        if type(fn) ~= "function" then return nil end
+        local ok, v = pcall(fn, f, ...)
+        if not ok then return nil end
+        if issecretvalue and issecretvalue(v) then return nil end
+        return v
+    end
+    local win = _G.H3z0UI_BagWindow
+    if not (win and Q(win, "IsShown") == true) then Say("Open your bags first, then type /h3z0ui bagnodes.") return end
+    local buttons = {}
+    local function Walk(f, depth)
+        if depth > 8 or not f then return end
+        if f.GetBagID and f.GetID and Q(f, "IsShown") == true and Q(f, "GetObjectType") ~= "Frame" then buttons[#buttons + 1] = f end
+        if f.GetChildren then for _, c in ipairs({ f:GetChildren() }) do Walk(c, depth + 1) end end
+    end
+    Walk(win, 0)
+    Say(#buttons .. " item buttons in the bag window.")
+    -- every shown, mouse-enabled frame that is not an item button
+    local others = {}
+    local fr = EnumerateFrames()
+    while fr do
+        if Q(fr, "IsForbidden") ~= true and Q(fr, "IsMouseEnabled") == true and Q(fr, "IsVisible") == true then
+            local okR, l, b, w, h = pcall(fr.GetRect, fr)
+            if okR and type(l) == "number" and type(w) == "number" and not (issecretvalue and (issecretvalue(l) or issecretvalue(w)))
+                and w > 0 and type(h) == "number" and h > 0 then
+                others[#others + 1] = { f = fr, l = l, b = b, r = l + w, t = b + h }
+            end
+        end
+        fr = EnumerateFrames(fr)
+    end
+    local btnSet = {}
+    for _, bt in ipairs(buttons) do btnSet[bt] = true end
+    local shownLines, odd = 0, 0
+    for _, bt in ipairs(buttons) do
+        local okC, cx, cy = pcall(bt.GetCenter, bt)
+        if not okC or (issecretvalue and issecretvalue(cx)) then cx, cy = nil, nil end
+        local okS, w, h = pcall(bt.GetSize, bt)
+        if not okS or (issecretvalue and (issecretvalue(w) or issecretvalue(h))) then w, h = 0, 0 end
+        w, h = tonumber(w) or 0, tonumber(h) or 0
+        local flags = {}
+        if bt.ignoreNode then flags[#flags + 1] = "ignored" end
+        if (Q(bt, "GetEffectiveAlpha") or 1) < 0.5 then flags[#flags + 1] = "faded" end
+        if Q(bt, "IsMouseEnabled") ~= true then flags[#flags + 1] = "no mouse" end
+        if w < 20 or h < 20 then flags[#flags + 1] = string.format("size %dx%d", w, h) end
+        local over = {}
+        if cx and cy then
+            for _, o in ipairs(others) do
+                local f = o.f
+                if f ~= bt and not btnSet[f] and cx >= o.l and cx <= o.r and cy >= o.b and cy <= o.t
+                    and f ~= win and f ~= UIParent and f ~= WorldFrame then
+                    local name = Q(f, "GetName")
+                    local okN = name ~= nil
+                    local par = Q(f, "GetParent")
+                    local pn = par and Q(par, "GetName")
+                    local isAncestor = false
+                    local up = bt:GetParent()
+                    for _ = 1, 10 do if up == f then isAncestor = true break end up = up and Q(up, "GetParent") end
+                    if not isAncestor then
+                        over[#over + 1] = (okN and name) or ((Q(f, "GetObjectType") or "frame") .. (pn and (" in " .. pn) or ""))
+                    end
+                end
+            end
+        end
+        if #over > 0 then flags[#flags + 1] = "over: " .. table.concat(over, ", ", 1, math.min(3, #over)) end
+        if #flags > 0 then
+            odd = odd + 1
+            if shownLines < 20 then
+                shownLines = shownLines + 1
+                Say(string.format("bag %s slot %s  (%d, %d): %s", tostring(bt:GetBagID()), tostring(bt:GetID()),
+                    cx or 0, cy or 0, table.concat(flags, "; ")))
+            end
+        end
+    end
+    Say(odd == 0 and "Nothing odd found on the item buttons." or (odd .. " item buttons have something odd (first " .. shownLines .. " shown)."))
+end
+
+COMMANDS["menuscanarm"] = function() COMMANDS["menuscan"]("arm") end
 
 COMMANDS["moverscan"] = function()
     local BM = ns.H3z0UI_BlizzardMover
@@ -239,6 +337,31 @@ COMMANDS["taintcheck"] = function()
     Check("SessionWindowMixin", _G.DamageMeterSessionWindowMixin, 0)
     Check("MeterMixin", _G.DamageMeterMixin, 0)
     Check("C_DamageMeter", _G.C_DamageMeter, 0)
+    -- the game's managed containers (right side, bottom) and what they read while laying out
+    for _, name in ipairs({ "UIParentRightManagedFrameContainer", "UIParentBottomManagedFrameContainer", "EditModeManagerFrame" }) do
+        local c = _G[name]
+        if c then
+            Check(name, c, name == "EditModeManagerFrame" and 0 or 1)
+            if c.GetChildren then
+                for _, ch in ipairs({ c:GetChildren() }) do
+                    local n = (ch.GetName and ch:GetName()) or "?"
+                    for _, key in ipairs({ "ignoreFramePositionManager", "ignoreInLayout", "layoutIndex", "isRightManagedFrame", "isManagedFrame", "layoutParent" }) do
+                        local ok, secure, who = pcall(issecurevariable, ch, key)
+                        if ok and secure == false then found = found + 1; Say("tainted: " .. n .. "." .. key .. " by " .. tostring(who)) end
+                    end
+                end
+            end
+        end
+    end
+    for _, name in ipairs({ "MainActionBar", "MainMenuBar", "MultiBarRight", "MultiBarLeft", "MultiBarBottomLeft", "MultiBarBottomRight", "StanceBar", "PetActionBar", "ObjectiveTrackerFrame", "UIWidgetBelowMinimapContainerFrame", "GroupLootContainer", "ExtraAbilityContainer", "DurabilityFrame", "VehicleSeatIndicator" }) do
+        local f = _G[name]
+        if f then
+            for _, key in ipairs({ "isShownExternal", "ignoreFramePositionManager", "ignoreInLayout", "layoutParent", "systemInfo" }) do
+                local ok, secure, who = pcall(issecurevariable, f, key)
+                if ok and secure == false then found = found + 1; Say("tainted: " .. name .. "." .. key .. " by " .. tostring(who)) end
+            end
+        end
+    end
     for _, g in ipairs({ "UnitAffectingCombat", "SecondsToClock", "Enum", "C_DamageMeter", "InCombatLockdown", "DamageMeterSessionWindowMixin", "DamageMeterMixin" }) do
         local ok, secure, who = pcall(issecurevariable, g)
         if ok and secure == false then found = found + 1; Say("tainted global: " .. g .. " by " .. tostring(who)) end
@@ -301,10 +424,27 @@ local function SetShell(mode)
 end
 COMMANDS["menuclassic"] = function() SetShell("classic") end
 COMMANDS["menunew"] = function() SetShell("new") end
+COMMANDS["menurail"] = function() SetShell("rail") end
+COMMANDS["menucheck"] = function()
+    if addon.EnsureOptionsLoaded then addon:EnsureOptionsLoaded() end
+    if _G.H3z0UI_MenuCheck then _G.H3z0UI_MenuCheck(Say) else Say("The options window is not loaded yet.") end
+end
+COMMANDS["tools"] = function()
+    if _G.H3z0UI_ToolSlashHelp then
+        Say("Tools words (Gear Lens, Gold Desk, Roster, Pathfinder):")
+        _G.H3z0UI_ToolSlashHelp(Say)
+    else
+        Say("The Tools module is not loaded (Module Addons).")
+    end
+end
+COMMANDS["menuperf"] = function()
+    if addon.EnsureOptionsLoaded then addon:EnsureOptionsLoaded() end
+    if _G.H3z0UI_MenuPerf then _G.H3z0UI_MenuPerf(Say) else Say("The options window is not loaded yet.") end
+end
 COMMANDS["menu"] = function()
     local core = addon.H3z0UICore
     local p = core and core.db and core.db.profile
-    Say("Options window look: " .. ((p and p.optionsShell) or "new") .. ". Use /h3z0ui menu classic or /h3z0ui menu new.")
+    Say("Options window look: " .. ((p and p.optionsShell) or "new") .. ". Use /h3z0ui menu new (sidebar), /h3z0ui menu rail (icon bar) or /h3z0ui menu classic.")
 end
 
 COMMANDS["npsetup"] = function()
@@ -806,9 +946,18 @@ local original = addon.SlashCommandOpen
 function addon:SlashCommandOpen(input)
     local key = type(input) == "string" and input:lower():gsub("^%s+", ""):gsub("%s+$", "") or ""
     local compactKey = key:gsub("%s+", "")
+    if (compactKey == "whatis" or compactKey == "whatishere" or compactKey == "what") and _G.H3z0UI_WhatIsUnderMouse then
+        _G.H3z0UI_WhatIsUnderMouse()
+        return
+    end
     local handler = COMMANDS[key] or COMMANDS[compactKey]
     if handler then
         handler()
+        return
+    end
+    -- the Tools' own words (gear, farm, sell, scan, guide, next, find ...): /h3z0ui <word> [what]
+    local word, rest = (type(input) == "string" and input or ""):match("^%s*(%S+)%s*(.-)%s*$")
+    if word and _G.H3z0UI_ToolSlash and _G.H3z0UI_ToolSlash(word:lower(), rest) then
         return
     end
     if type(original) == "function" then

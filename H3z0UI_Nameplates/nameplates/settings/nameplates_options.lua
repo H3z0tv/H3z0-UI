@@ -152,8 +152,9 @@ local function Rebuild()
     Build(tabRef)
 end
 
-Build = function(tabContent)
-    tabRef = tabContent
+Build = function(tabContent, mode)
+    local addonsOnly = mode == "addons"   -- 0.28.8: only the Plater / Platynator / BetterBlizzPlates part
+    if not addonsOnly then tabRef = tabContent end
     local y = -10
     local FORM_ROW = 32
     local PAD = Shared.PADDING
@@ -215,7 +216,7 @@ Build = function(tabContent)
     ---------------------------------------------------------------------
     local NP = ns.H3zPlates
     local npdb = NP and NP.GetSettings and NP.GetSettings()
-    if npdb then
+    if npdb and not addonsOnly then
         local jumpTo = {}        -- setting key -> the widget that edits it (the preview jumps there)
         local pendingKey
         local function Place(w, h)
@@ -237,6 +238,9 @@ Build = function(tabContent)
         end
         Section("H3z0 Nameplates")
         Info("H3z0 UI's own nameplates: rounded bar, level | name, health and percent, cast bar, target arrows and Mythic colours (boss, mini boss, caster, melee, trivial, minus). Made to keep working in Mythic+ keys. Not used while Plater, Platynator or BetterBlizzPlates is loaded. /h3z0ui plates", 44)
+        if IsLoaded("H3z0Nameplates") then
+            Info("The H3z0 Nameplates addon is loaded, so the nameplates built into H3z0 UI are switched off (plates and nameplate game settings). Your nameplates and their settings come from that addon now. Turn that addon off to use these again.", 44, {0.2, 0.9, 0.5, 1})
+        end
         for _, a in ipairs({ "Plater", "Platynator", "BetterBlizzPlates" }) do
             if IsLoaded(a) then Info(a .. " is loaded - disable it to use H3z0 Nameplates.", 18, {1, 0.6, 0.2, 1}) end
         end
@@ -310,6 +314,10 @@ Build = function(tabContent)
         PlaceK("limitDistance", GUI:CreateFormCheckbox(tabContent, "Only Show Nameplates Close to You", "limitDistance", npdb, RefreshNP))
         PlaceK("maxDistance", GUI:CreateFormSlider(tabContent, "Nameplate Distance (yards)", 10, 100, 1, "maxDistance", npdb, RefreshNP))
         PlaceK("showLevel", GUI:CreateFormCheckbox(tabContent, "Show Level", "showLevel", npdb, RefreshNP))
+        if ns.Client and ns.Client.isForever then
+            if npdb.showLastName == nil then npdb.showLastName = true end
+            PlaceK("showLastName", GUI:CreateFormCheckbox(tabContent, "Show Last Name (players)", "showLastName", npdb, RefreshNP))
+        end
         PlaceK("questMark", GUI:CreateFormCheckbox(tabContent, "Show Quest Marker (gold ! on units you need for a quest)", "questMark", npdb, RefreshNP))
         for k in pairs({ questX = 0, questY = 0, questSize = 0 }) do if npdb[k] == nil then npdb[k] = 0 end end
         PlaceK("questX", GUI:CreateFormSlider(tabContent, "Quest Marker Position: Left / Right", -150, 150, 1, "questX", npdb, RefreshNP))
@@ -380,6 +388,14 @@ Build = function(tabContent)
         PlaceK("castTimeShow", GUI:CreateFormCheckbox(tabContent, "Show Cast Time On Cast Bar", "castTimeShow", npdb, RefreshNP))
         PlaceK("nameGap", GUI:CreateFormSlider(tabContent, "Name Gap Above Health Bar", -10, 30, 1, "nameGap", npdb, RefreshNP))
         PlaceK("interruptReady", GUI:CreateFormCheckbox(tabContent, "Grey Casts While Your Interrupt Is On Cooldown", "interruptReady", npdb, RefreshNP))
+        for k, v in pairs({ castTarget = true, castShield = true, executeLine = false, executePct = 20, markerColors = true }) do
+            if npdb[k] == nil then npdb[k] = v end
+        end
+        PlaceK("castTarget", GUI:CreateFormCheckbox(tabContent, "Show Who the Enemy Is Casting At (under the cast bar, red when it is you)", "castTarget", npdb, RefreshNP))
+        PlaceK("castShield", GUI:CreateFormCheckbox(tabContent, "Shield on the Spell Icon When a Cast Can't Be Interrupted", "castShield", npdb, RefreshNP))
+        PlaceK("executeLine", GUI:CreateFormCheckbox(tabContent, "Execute Line on Enemy Health Bars", "executeLine", npdb, RefreshNP))
+        PlaceK("executePct", GUI:CreateFormSlider(tabContent, "Execute Line At (% health)", 5, 50, 1, "executePct", npdb, RefreshNP))
+        PlaceK("markerColors", GUI:CreateFormCheckbox(tabContent, "Enemies Take Their Raid Marker's Colour (skull white, cross red ...)", "markerColors", npdb, RefreshNP))
         Place(GUI:CreateFormDropdown(tabContent, "Mythic Colours", {
             { value = "instance", text = (ns.Client and ns.Client.isLegacy) and "Off in dungeons too (same colours everywhere)" or "In dungeons, raids and delves" },
             { value = "always", text = "Always" },
@@ -401,6 +417,96 @@ Build = function(tabContent)
             Rebuild()
         end)
         resetBtn:SetPoint("TOPLEFT", PAD, y)
+        y = y - 40
+
+        -------------------------------------------------------------------
+        -- 0.28.7: more tools, each with its own switch, sizes and colour
+        -------------------------------------------------------------------
+        for k, v in pairs({ kickMarker = true, kickWidth = 2, importantCasts = true, offTankAware = true,
+            executeAuto = true, executeColor = false, classPips = true, pipWidth = 10, pipHeight = 5, pipY = 2, pipAnchor = "name",
+            healPrediction = true, hoverHighlight = true, hoverAlpha = 0.18, pvpIcon = true, pvpIconSize = 16 }) do
+            if npdb[k] == nil then npdb[k] = v end
+        end
+        local function ColorRow(key, label)
+            if type(npdb.colors[key]) ~= "table" then
+                local d = NP.DEFAULT_COLORS[key] or { 1, 1, 1, 1 }
+                npdb.colors[key] = { d[1], d[2], d[3], d[4] }
+            end
+            Place(GUI:CreateFormColorPicker(tabContent, label, key, npdb.colors, RefreshNP))
+        end
+
+        Section("Kick Marker")
+        Info("While your interrupt is on cooldown, a thin marker on an enemy's cast bar shows the moment it is ready again: left of the marker you can't kick, right of it you can. Only on casts (not channels), and only when the game tells your interrupt's cooldown.", 44)
+        PlaceK("kickMarker", GUI:CreateFormCheckbox(tabContent, "Show the Kick Marker", "kickMarker", npdb, RefreshNP))
+        PlaceK("kickWidth", GUI:CreateFormSlider(tabContent, "Marker Width", 1, 6, 1, "kickWidth", npdb, RefreshNP))
+        ColorRow("kickMarker", "Marker Colour")
+
+        if C_Spell and C_Spell.IsSpellImportant then
+            Section("Important Casts")
+            Info("Casts the game marks as important (dangerous spells you should stop) get their own colour on the cast bar. Casts you can't interrupt stay grey.", 32)
+            PlaceK("importantCasts", GUI:CreateFormCheckbox(tabContent, "Colour Important Casts", "importantCasts", npdb, RefreshNP))
+            ColorRow("important", "Important Cast Colour")
+        end
+
+        Section("Threat for Tanks")
+        Info("When you are the tank and a mob is held by the other tank of your group, its border takes a calm colour instead of the orange Lost Aggro. Needs Threat Border on. On WoW: Forever the tank is the role picked in the group.", 44)
+        PlaceK("offTankAware", GUI:CreateFormCheckbox(tabContent, "Know the Other Tank (off-tank colour)", "offTankAware", npdb, RefreshNP))
+        ColorRow("offTank", "Other Tank Has It")
+
+        Section("Execute")
+        local auto = NP.ExecuteAutoPct and NP.ExecuteAutoPct()
+        Info("Automatic uses the execute spell you know (Execute, Kill Shot, Hammer of Wrath, Shadow Word: Death, Soul Reaper ...); without one it uses your own percent (Execute Line At, above). " ..
+            (auto and ("Your execute spell: " .. auto .. "%.") or "No execute spell found for this character."), 44)
+        PlaceK("executeAuto", GUI:CreateFormCheckbox(tabContent, "Execute Percent From My Execute Spell", "executeAuto", npdb, RefreshNP))
+        PlaceK("executeColor", GUI:CreateFormCheckbox(tabContent, "Colour the Whole Health Bar in Execute Range", "executeColor", npdb, RefreshNP))
+        ColorRow("execute", "Execute Colour")
+
+        Section("Class Resource on Your Target")
+        Info("Combo points, holy power, chi, soul shards, arcane charges, essence or runes as small pips on your target's plate (above the name, under the bar, or beside it), so your eyes stay on the mob.", 32)
+        PlaceK("classPips", GUI:CreateFormCheckbox(tabContent, "Show My Class Resource on the Target", "classPips", npdb, RefreshNP))
+        PlaceK("pipWidth", GUI:CreateFormSlider(tabContent, "Pip Width", 3, 24, 1, "pipWidth", npdb, RefreshNP))
+        PlaceK("pipHeight", GUI:CreateFormSlider(tabContent, "Pip Height", 2, 14, 1, "pipHeight", npdb, RefreshNP))
+        PlaceK("pipAnchor", GUI:CreateFormDropdown(tabContent, "Pips: Where", {
+            { value = "name", text = "Above the name" },
+            { value = "below", text = "Under the health bar" },
+            { value = "left", text = "Left of the health bar" },
+            { value = "right", text = "Right of the health bar" },
+        }, "pipAnchor", npdb, RefreshNP))
+        PlaceK("pipX", GUI:CreateFormSlider(tabContent, "Pips: Left / Right", -100, 100, 1, "pipX", npdb, RefreshNP))
+        PlaceK("pipY", GUI:CreateFormSlider(tabContent, "Pips: Down / Up", -20, 40, 1, "pipY", npdb, RefreshNP))
+        ColorRow("pips", "Pip Colour")
+
+        Section("Incoming Heals")
+        Info("A light bar after the health shows healing on the way.", 22)
+        PlaceK("healPrediction", GUI:CreateFormCheckbox(tabContent, "Show Incoming Heals", "healPrediction", npdb, RefreshNP))
+        ColorRow("healPred", "Incoming Heals Colour")
+
+        Section("Hover and PvP")
+        PlaceK("hoverHighlight", GUI:CreateFormCheckbox(tabContent, "Light Up the Plate Under the Mouse", "hoverHighlight", npdb, RefreshNP))
+        PlaceK("hoverAlpha", GUI:CreateFormSlider(tabContent, "Hover Light Strength", 0.05, 0.6, 0.01, "hoverAlpha", npdb, RefreshNP))
+        PlaceK("pvpIcon", GUI:CreateFormCheckbox(tabContent, "PvP Icon on Players Flagged for PvP", "pvpIcon", npdb, RefreshNP))
+        PlaceK("pvpIconSize", GUI:CreateFormSlider(tabContent, "PvP Icon Size", 8, 32, 1, "pvpIconSize", npdb, RefreshNP))
+        local offBtn = GUI:CreateButton(tabContent, "Turn All of These Off", 180, 24, function()
+            for _, k in ipairs({ "kickMarker", "importantCasts", "offTankAware", "executeAuto", "executeColor",
+                "classPips", "healPrediction", "hoverHighlight", "pvpIcon" }) do npdb[k] = false end
+            RefreshNP()
+            Rebuild()
+        end)
+        offBtn:SetPoint("TOPLEFT", PAD, y)
+        local defBtn = GUI:CreateButton(tabContent, "Back to Defaults", 160, 24, function()
+            for k, v in pairs({ kickMarker = true, kickWidth = 2, importantCasts = true, offTankAware = true,
+                executeAuto = true, executeColor = false, classPips = true, pipWidth = 10, pipHeight = 5, pipY = 2, pipAnchor = "name",
+                healPrediction = true, hoverHighlight = true, hoverAlpha = 0.18, pvpIcon = true, pvpIconSize = 16 }) do
+                npdb[k] = v
+            end
+            for _, key in ipairs({ "offTank", "important", "kickMarker", "execute", "healPred", "pips" }) do
+                local d = NP.DEFAULT_COLORS[key]
+                if d then npdb.colors[key] = { d[1], d[2], d[3], d[4] } end
+            end
+            RefreshNP()
+            Rebuild()
+        end)
+        defBtn:SetPoint("LEFT", offBtn, "RIGHT", 10, 0)
         y = y - 40
 
         -------------------------------------------------------------------
@@ -512,6 +618,11 @@ Build = function(tabContent)
     y = y - 40
     CopyBox("BetterBlizzPlates")
 
+    if addonsOnly then
+        tabContent:SetHeight(math.abs(y) + 30)
+        return
+    end
+
     ---------------------------------------------------------------------
     Section("Friendly Nameplates")
     Info("Moved here from Skinning & Autohide. These switch Blizzard's friendly nameplate CVars, so they work with Plater, Platynator and BetterBlizzPlates too.", 32)
@@ -550,7 +661,23 @@ local function CreateNameplatesPage(parent)
     return scroll
 end
 
+-- 0.28.8: the H3z0 Nameplates page in the same style as version 2 (tabs, preview editor);
+-- the page above stays as the fallback where that can't be built
+local function BuildPage(body)
+    local P = ns.H3z0UI_H3zPlatesSettings
+    if P and P.Available and P.Available() then
+        local ok, err = pcall(P.BuildBody, body)
+        if ok then return end
+        local handler = geterrorhandler and geterrorhandler()
+        if handler then handler(err) end
+    end
+    local scroll, content = ns.H3z0UI_Options.CreateScrollableContent(body)
+    Build(content)
+end
+
 ns.H3z0UI_NameplatesOptions = {
+    BuildAddonProfiles = function(content) Build(content, "addons") end,
+    BuildPage = BuildPage,
     BuildNameplatesTab = Build,
     CreateNameplatesPage = CreateNameplatesPage,
 }

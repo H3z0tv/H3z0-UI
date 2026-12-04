@@ -871,7 +871,13 @@ local function ShouldKeepTooltipVisible(tooltip)
             local okShown, shown = pcall(owner.IsShown, owner)
             return okShown and shown
         end
-        return IsTooltipOwnerHovered(owner)
+        if IsTooltipOwnerHovered(owner) then return true end
+        -- a controller cursor is not the mouse: the tooltip stays while the thing it belongs to is on screen
+        if Provider.IsGamepadActive and Provider:IsGamepadActive() then
+            local okV, vis = pcall(owner.IsVisible, owner)
+            return okV and vis == true
+        end
+        return false
     end
 
     local unit = ResolveTooltipUnit(tooltip)

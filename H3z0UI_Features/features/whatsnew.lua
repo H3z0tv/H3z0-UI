@@ -166,6 +166,7 @@ local Select
 local function Build()
     if win then return win end
     local f = CreateFrame("Frame", "H3z0UI_WhatsNewFrame", UIParent)
+    if ns.H3z0Motion then ns.H3z0Motion.WatchWindow(f) end
     f:SetSize(FRAME_W, FRAME_H)
     f:SetPoint("CENTER")
     f:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -305,7 +306,12 @@ local function Fill(f, entry)
         fs:Show()
         y = y + (fs:GetStringHeight() or 14) + (gap or 6)
     end
-    Add("|cff" .. accentHex .. (((ns.Client and ns.Client.displayName) or "H3z0 UI") .. " " .. tostring(entry.version)) .. "|r", GameFontNormalLarge, 0, 10)
+    local buildText = ""
+    local cur = ns.WhatsNew
+    if cur and entry.version == cur.version and cur.build then
+        buildText = string.format(" build %02d", tonumber(cur.build) or 0)
+    end
+    Add("|cff" .. accentHex .. (((ns.Client and ns.Client.displayName) or "H3z0 UI") .. " " .. tostring(entry.version)) .. buildText .. "|r", GameFontNormalLarge, 0, 10)
     for _, sec in ipairs(entry.sections or {}) do
         if sec.items and #sec.items > 0 and ns.WhatsNewShowSection(sec) then
             Add("|cff" .. accentHex .. tostring(sec.title) .. "|r", GameFontNormal, 0, 6)

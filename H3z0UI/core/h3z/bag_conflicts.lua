@@ -59,30 +59,85 @@ local POPUP = {
     text = "%s",
     button1 = "Reload now",
     button2 = "Later",
-    OnAccept = function() ReloadUI() end,
+    OnAccept = function() H3z0UI_ReloadUI() end,
 }
 
 local function Ask(text)
     if ns.ShowPopup then ns.ShowPopup(POPUP, text) end
 end
 
+local function Global()
+    local core = ns.Addon
+    return core and core.db and core.db.global
+end
+
+local function TurnOthersOff(rec, list)
+    local disable = Api("DisableAddOn")
+    local loadedNow = {}
+    for _, name in ipairs(list) do
+        if disable then
+            pcall(disable, name)
+            rec[name] = true
+            if IsLoaded(name) then loadedNow[#loadedNow + 1] = name end
+        end
+    end
+    return loadedNow
+end
+
+local function Reload()
+    if H3z0UI_ReloadUI then H3z0UI_ReloadUI() elseif ReloadUI then ReloadUI() end
+end
+
+-- Another bag addon is on next to H3z0 UI Bags: ask once which one to use (nothing is changed until you pick).
+local function AskWhich(found)
+    local other = table.concat(found, ", ")
+    local otherButton = #found == 1 and found[1] or "The other"
+    local popup = {
+        text = "%s",
+        button1 = "H3z0 UI Bags",
+        button2 = otherButton,
+        OnAccept = function()
+            local g, rec = Global(), Record()
+            if g then g.h3zBagsChoice = "h3z" end
+            if rec then TurnOthersOff(rec, found) end
+            Reload()
+        end,
+        OnCancel = function()
+            local g = Global()
+            if g then g.h3zBagsChoice = "other" end
+            local core = ns.Addon
+            local p = core and core.db and core.db.profile
+            if p then p.bags = type(p.bags) == "table" and p.bags or {}; p.bags.enabled = false end
+            Reload()
+        end,
+    }
+    if ns.ShowPopup then
+        ns.ShowPopup(popup, "Another bag addon is on: " .. other .. ".\n\nTwo sets of bags would open at once. Which bags do you want to use?\n\n"
+            .. "H3z0 UI Bags turns " .. (#found > 1 and "them" or "it") .. " off. " .. otherButton .. " turns H3z0 UI Bags off (Bags > General turns it back on).\n\nThe game reloads after you pick.")
+    end
+end
+
 local function Check()
     local rec = Record()
     if not rec then return end
-    local disable, enable = Api("DisableAddOn"), Api("EnableAddOn")
+    local enable = Api("EnableAddOn")
 
     if H3zBagsOn() then
-        local loadedNow = {}
+        local found = {}
         for _, name in ipairs(OTHER_BAGS) do
-            if Exists(name) and IsOn(name) and disable then
-                pcall(disable, name)
-                rec[name] = true
-                if IsLoaded(name) then loadedNow[#loadedNow + 1] = name end
-            end
+            if Exists(name) and IsOn(name) then found[#found + 1] = name end
         end
-        if #loadedNow > 0 then
-            Ask("H3z0 UI Bags is on, so " .. table.concat(loadedNow, ", ")
-                .. (#loadedNow > 1 and " are" or " is") .. " turned off and only H3z0 UI Bags will open.\n\nIt comes back when you turn H3z0 UI Bags off.\n\nReload now?")
+        if #found == 0 then return end
+        local g = Global()
+        if g and g.h3zBagsChoice == "h3z" then
+            -- picked before: the other bags stay off (a newly installed one too)
+            local loadedNow = TurnOthersOff(rec, found)
+            if #loadedNow > 0 then
+                Ask("H3z0 UI Bags is on, so " .. table.concat(loadedNow, ", ")
+                    .. (#loadedNow > 1 and " are" or " is") .. " turned off and only H3z0 UI Bags will open.\n\nIt comes back when you turn H3z0 UI Bags off.\n\nReload now?")
+            end
+        else
+            AskWhich(found)
         end
     else
         local back = {}
@@ -100,7 +155,14 @@ local function Check()
         end
     end
 end
-ns.H3z0BagConflicts = { Check = Check, List = OTHER_BAGS }
+-- which other bag addons are on right now (the Bags page shows them)
+local function Found()
+    local out = {}
+    for _, name in ipairs(OTHER_BAGS) do if Exists(name) and (IsOn(name) or IsLoaded(name)) then out[#out + 1] = name end end
+    return out
+end
+ns.H3z0BagConflicts = { Check = Check, List = OTHER_BAGS, Found = Found }
+_G.H3z0UI_BagConflicts = ns.H3z0BagConflicts
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")

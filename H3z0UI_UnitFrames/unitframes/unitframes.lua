@@ -371,6 +371,12 @@ local function StackSubBars(frame, above, borderSize)
     borderSize = borderSize or BorderSizeOf(frame)
     local px = H3z0UICore:GetPixelSize(frame)
     local list = ActiveSubBars(frame)
+    -- the Modern v3 (Box) player frame shows no extra bars at all: keep them out of sight
+    -- here, so they never flash in for a moment when you shift
+    if frame.h3zNoSubBars then
+        for _, e in ipairs(list) do e.bar:Hide() end
+        list = {}
+    end
     local shape = GetShape(frame)
     local tray = frame.h3zTray
     if #list == 0 then
@@ -821,7 +827,9 @@ local function UpdateHealth(frame)
     
     -- Pass directly to StatusBar - it handles secret values gracefully
     frame.healthBar:SetMinMaxValues(0, maxHP or 1)
-    frame.healthBar:SetValue(hp or 0)
+    -- 0.30.0: slides to the new value (H3z0 Features > Motion > Smooth Bars)
+    if ns.H3z0Motion then ns.H3z0Motion.SetBarValue(frame.healthBar, hp or 0)
+    else frame.healthBar:SetValue(hp or 0) end
     
     -- Update health text using new display style system
     if frame.healthText then
@@ -1583,6 +1591,8 @@ local function UpdateFrame(frame)
         end
     end
 
+    -- a full update is a new unit (or a reload): the bar jumps, it doesn't slide from the old one
+    if frame.healthBar then frame.healthBar._h3zSnap = true end
     UpdateHealth(frame)
     UpdateAbsorbs(frame)
     UpdatePower(frame)
@@ -4219,7 +4229,7 @@ function H3z0UI_UF:SetSubBar(unitKey, key, bar, height, opts)
     local changed = (not entry.active) or entry.bar ~= bar or (height and entry.height ~= height)
     entry.bar, entry.active = bar, true
     if height then entry.height = height end
-    if changed then self:RelayoutBars(unitKey) else bar:Show() end
+    if changed then self:RelayoutBars(unitKey) elseif frame.h3zNoSubBars then bar:Hide() else bar:Show() end
     return true
 end
 

@@ -2,7 +2,7 @@
 ## Title: |cFF30D1FFH3z0 UI|r Unit Frames
 ## Notes: H3z0 UI unit, party and raid frames. Requires the H3z0 UI core addon.
 ## Author: H3z0
-## Version: 0.28.5
+## Version: 0.30.0
 ## Category: User Interface
 ## Group: H3z0UI
 ## Dependencies: H3z0UI
@@ -12,9 +12,12 @@
 bootstrap.lua
 unitframes\castbar.lua
 unitframes\unitframes.lua
+unitframes\boxstyle.lua
 unitframes\framestyle.lua
+unitframes\slabstyle.lua
 unitframes\modernlook.lua
 unitframes\visibility.lua
+unitframes\indicators_extra.lua
 unitframes\partyframes.lua
 unitframes\raidframes.lua
 unitframes\layout_bridge.lua

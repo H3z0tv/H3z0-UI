@@ -1,7 +1,8 @@
 --[[
     H3z0 UI Options - Lorekeeper (Interface)
-    Style "Scroll" (parchment on the right) or "Quest Window" (normal windows
-    with extras), camera, typewriter text, font sizes and size.
+    Style "Scroll" (parchment on the right), "Chronicle" (a wide dark box at the
+    bottom with the NPC portrait) or "Quest Window" (normal windows with
+    extras), camera, typewriter text, font sizes and size.
 ]]
 
 local ADDON_NAME, ns = ...
@@ -77,9 +78,10 @@ local function Build(tabContent)
         end
     end
     local scroll = (d.style or "scroll") ~= "window"
+    local chron = d.style == "chronicle"
 
     Section("Lorekeeper")
-    Info("Talk to NPCs and handle quests your way. Scroll: a parchment scroll on the right of the screen with numbered choices (keys 1-9, Space continues, Esc says goodbye). Quest Window: the normal quest and NPC windows with the H3z0 UI look, plus the extras. Both move the camera in on the NPC and write the text out like a typewriter. Works everywhere: open world, dungeons, raids, delves and quests from items.", 60)
+    Info("Talk to NPCs and handle quests your way. Scroll: a parchment scroll on the right of the screen with numbered choices (keys 1-9, Space continues, Esc says goodbye). Chronicle: the same in a wide dark box at the bottom of the screen with the NPC portrait. Quest Window: the normal quest and NPC windows with the H3z0 UI look, plus the extras. Both move the camera in on the NPC and write the text out like a typewriter. Works everywhere: open world, dungeons, raids, delves and quests from items.", 60)
     Check("Enable Lorekeeper", "enabled", function()
         Refresh()
         if _G.H3z0UI_NotifySwitch then _G.H3z0UI_NotifySwitch("moduleFlag_h3zLorekeeper") end
@@ -88,8 +90,22 @@ local function Build(tabContent)
     if d.style == nil then d.style = "scroll" end
     Place(GUI:CreateFormDropdown(tabContent, "Style", {
         { value = "scroll", text = "Scroll (parchment on the right)" },
+        { value = "chronicle", text = "Chronicle (dark box at the bottom)" },
         { value = "window", text = "Quest Window (normal windows + extras)" },
-    }, "style", d, function() Reload2("The Lorekeeper style changes after a reload.") end))
+    }, "style", d, function()
+        -- Scroll and Chronicle swap at once; the Quest Window needs a reload
+        local login = _G.H3z0UI_LorekeeperLoginStyle and _G.H3z0UI_LorekeeperLoginStyle() or d.style
+        if (login == "window") ~= (d.style == "window") then
+            Reload2("The Lorekeeper style changes after a reload.")
+        else
+            Refresh()
+        end
+        local frame = GUI.MainFrame
+        if frame and frame:IsShown() and GUI.FindV2TileByID and GUI.SelectFeatureTile then
+            local _, idx = GUI:FindV2TileByID(frame, "h3z_lorekeeper")
+            if idx then pcall(GUI.SelectFeatureTile, GUI, frame, idx, { subPageIndex = 1 }) end
+        end
+    end))
     local blocker = _G.H3z0UI_LorekeeperBlockedBy and _G.H3z0UI_LorekeeperBlockedBy()
     if blocker then
         Info("|cffff9933" .. blocker .. " is loaded, so Lorekeeper is switched off and leaves quests to it. Disable " .. blocker .. " to use Lorekeeper.|r", 34)
@@ -104,6 +120,15 @@ local function Build(tabContent)
         Buttons({
             { "Type the Text Again", function() if _G.H3z0UI_LorekeeperTest then _G.H3z0UI_LorekeeperTest() end end, 190 },
         })
+    end
+
+    if d.questLevels == nil then d.questLevels = true end
+    if d.zoneLevels == nil then d.zoneLevels = true end
+    Section("Levels")
+    Info("The level of a quest in front of its name: in the NPC's list of quests and on the quest itself, coloured like the game colours quest difficulty (red: too high, yellow: right for you, green: easy, grey: no experience). The world map shows the level range of a zone under its name when you hover it.", 46)
+    Check("Show Quest Levels", "questLevels")
+    if not (ns.Client and ns.Client.isRetail) then
+        Check("Show Zone Levels on the World Map", "zoneLevels")
     end
 
     if db and not (ns.Client and (ns.Client.isClassic or ns.Client.isForever)) then
@@ -131,6 +156,7 @@ local function Build(tabContent)
     Slider("Camera Distance", 1, 20, 1, "cameraDistance")
     Check("Turn the Camera Toward the NPC", "cameraFocus")
     if scroll then Check("Hide the Rest of the UI While Talking", "hideUI") end
+    if chron then Info("Chronicle keeps the camera straight on the NPC (no sideways slide).", 22) end
     Info("The camera turns toward the NPC (the game's own interact camera focus) and goes back to where it was when you stop talking. If another camera addon (DynamicCam, Crosshair Z) controls this, turn the option off. The UI is never hidden in combat.", 52)
 
     if scroll then
@@ -176,7 +202,7 @@ local function Build(tabContent)
             { value = "playstation", text = "PlayStation (Cross, Circle)" },
             { value = "switch", text = "Switch (B, A)" },
         }, "inputDevice", d, Refresh))
-        Info("The confirm and cancel hints on the two big buttons. Automatic shows Xbox letters when a game controller is on (and ConsolePort is not), keys otherwise.", 34)
+        Info("The confirm and cancel hints on the two big buttons. Automatic follows what you used last: a controller button shows controller letters (and hides the number badges), a key press or moving the mouse shows the keys (Space, Esc, 1-9). Pick a fixed one if you always play the same way.", 34)
 
         Check("Put Quests You Already Took (Not Finished) at the Bottom", "waitingLast")
 
@@ -190,17 +216,33 @@ local function Build(tabContent)
         Check("Hide the Names of Other Players and NPCs", "hideNames")
         Info("Their name tags come back when you leave the NPC (and after a reload if the game closed while you talked). The camera zoom and hiding the rest of the UI are under Camera and Transitions.", 34)
 
-        Section("Scroll")
-        Info("The scroll sits on the right of the screen. Move it with Move by Dragging (drag the blue handle, arrow keys nudge, right-click or Esc to finish) or with the two position sliders. Both change the same values. It is not part of Edit Mode.", 34)
-        Buttons({ { "Move by Dragging", function()
-            if _G.H3z0UI_LorekeeperMove then _G.H3z0UI_LorekeeperMove() end
-        end, 170 } })
-        Slider("Scale", 0.6, 1.6, 0.05, "scale")
-        Slider("Width", 320, 1000, 10, "width")
-        Slider("Minimum Height", 200, 1000, 10, "minHeight")
-        Slider("Distance From the Right Edge", 0, 1600, 5, "offsetX")
-        Slider("Vertical Position (from the middle)", -600, 600, 5, "offsetY")
-        Slider("Parchment Opacity", 0.3, 1, 0.05, "bgAlpha")
+        if chron then
+            if d.chrWidth == nil then d.chrWidth = 1000 end
+            if d.chrMinHeight == nil then d.chrMinHeight = 230 end
+            if d.chrBottom == nil then d.chrBottom = 70 end
+            if d.chrAlpha == nil then d.chrAlpha = 0.92 end
+            if d.chrPortrait == nil then d.chrPortrait = true end
+            Section("Chronicle")
+            Info("The box sits at the bottom of the screen, in the middle. The NPC's portrait stands on the left of it. Choices and rewards open under the text on the last page.", 34)
+            Check("Show the NPC Portrait", "chrPortrait")
+            Slider("Scale", 0.6, 1.6, 0.05, "scale")
+            Slider("Width", 520, 1600, 10, "chrWidth")
+            Slider("Minimum Height", 160, 500, 10, "chrMinHeight")
+            Slider("Distance From the Bottom", 0, 400, 5, "chrBottom")
+            Slider("Box Opacity", 0.3, 1, 0.02, "chrAlpha")
+        else
+            Section("Scroll")
+            Info("The scroll sits on the right of the screen. Move it with Move by Dragging (drag the blue handle, arrow keys nudge, right-click or Esc to finish) or with the two position sliders. Both change the same values. It is not part of Edit Mode.", 34)
+            Buttons({ { "Move by Dragging", function()
+                if _G.H3z0UI_LorekeeperMove then _G.H3z0UI_LorekeeperMove() end
+            end, 170 } })
+            Slider("Scale", 0.6, 1.6, 0.05, "scale")
+            Slider("Width", 320, 1000, 10, "width")
+            Slider("Minimum Height", 200, 1000, 10, "minHeight")
+            Slider("Distance From the Right Edge", 0, 1600, 5, "offsetX")
+            Slider("Vertical Position (from the middle)", -600, 600, 5, "offsetY")
+            Slider("Parchment Opacity", 0.3, 1, 0.05, "bgAlpha")
+        end
     else
         Section("Font Sizes")
         Check("Use These Font Sizes", "fonts")

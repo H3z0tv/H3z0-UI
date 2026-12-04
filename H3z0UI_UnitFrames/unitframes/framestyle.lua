@@ -23,6 +23,7 @@ local RIGHT_SIDE = { target = true }
 
 local pendingApply = false
 local HideV3, ApplyV3Extras   -- Modern v3 extras, defined below
+local HideBox                 -- Modern v3 Box look, defined below
 
 ---------------------------------------------------------------------------
 -- Settings (profile.frameStyle) - defaults filled in at runtime
@@ -38,7 +39,7 @@ local function DB()
     if s.target == nil then s.target = true end
     if s.focus == nil then s.focus = false end
     -- the version in use (own settings per version: see Opts below)
-    if s.style == nil then s.style = "round" end            -- "round" | "roundv2" | "roundv3" | "square"
+    if s.style == nil then s.style = "round" end            -- "round" | "roundv2" | "roundv3" | "roundv4" | "square"
     if s.height == nil then s.height = s.dockHeight or 37 end -- frame height, 0 = your own
     if s.pSize == nil then s.pSize = 0 end                   -- portrait size, 0 = fit the frame
     if s.ringThickness == nil then s.ringThickness = 1 end   -- ring / portrait border
@@ -54,11 +55,21 @@ FS.GetSettings = DB
 -- starts from the values the older builds shared (Modern, Modern v2) or from its own defaults (Modern v3).
 local COMMON_OPTS = { player = true, target = true, focus = false, height = 37, pSize = 0, ringThickness = 1,
     classRing = true, nameAbove = true, dockPet = true }
-local V3_OPTS = { player = true, target = true, focus = false, height = 20, pSize = 0, ringThickness = 2,
+local V3_OPTS = { player = true, target = true, focus = false, height = 26, pSize = 0, ringThickness = 2,
     classRing = true, nameAbove = true, dockPet = true, textSize = 11,
     splitText = true, badge = true, dragon = true, drop = true,
-    execute = true, executePct = 20, executeClass = true, castIcon = true }
-local OPT_DEFAULTS = { round = COMMON_OPTS, roundv2 = COMMON_OPTS, roundv3 = V3_OPTS }
+    execute = true, executePct = 20, executeClass = true, castIcon = true,
+    -- 0.28.5 build 96: the Box look (big health number, two-colour name, class icon, level, power line)
+    bigNumber = true, classIcon = true, showLevel = true, powerLine = true, gradient = true,
+    playerPower = true, iconSize = 0, comboPoints = true, subBars = false }
+-- 0.30.0 build 19: Modern v4 "Slab" (cut-corner slab, name over the bar, portrait that can show your form)
+local V4_OPTS = { player = true, target = true, focus = false, height = 30, pSize = 0, ringThickness = 1,
+    classRing = true, nameAbove = true, dockPet = true, textSize = 12,
+    shape = "chamfer", portrait = "face", pGap = 4, hpText = "both", powerStrip = true, powerText = false,
+    barlow = true, flatFill = true, border = true, rankNotch = true, rankRing = true, showLevel = true, levelColor = true,
+    nameClass = false, subBars = false,
+    formIcon = true, formStances = false, formTint = true }
+local OPT_DEFAULTS = { round = COMMON_OPTS, roundv2 = COMMON_OPTS, roundv3 = V3_OPTS, roundv4 = V4_OPTS }
 
 local function VersionKey(style)
     if style == "square" then return "round" end
@@ -74,7 +85,7 @@ local function Opts(s)
     if not o then
         o = {}
         s.v[key] = o
-        if key ~= "roundv3" then
+        if key ~= "roundv3" and key ~= "roundv4" then
             for k in pairs(OPT_DEFAULTS[key]) do o[k] = s[k] end
         end
     end
@@ -85,6 +96,11 @@ local function Opts(s)
     if key == "roundv3" and (o.rev or 0) < 3 then
         o.rev = 3
         if o.height == 24 or o.height == 18 then o.height = 20 end
+    end
+    -- build 96: Modern v3 became the Box look, a little taller (once, a height you set yourself stays)
+    if key == "roundv3" and (o.rev or 0) < 4 then
+        o.rev = 4
+        if o.height == 20 then o.height = 26 end
     end
     return o
 end
@@ -453,6 +469,7 @@ function FS.UpdatePortrait(unitKey)
     local frame = GetFrame(unitKey)
     if not frame then return end
     local unit = UNIT_OF[unitKey]
+    if FS.UpdateSlab then pcall(FS.UpdateSlab, unitKey, true) end
     if FS.UpdateExtras then FS.UpdateExtras(unitKey) end
     local q = frame.h3zSquare
     if q and q:IsShown() and UnitExists(unit) then
@@ -493,6 +510,8 @@ local function Revert(frame, unitKey)
     if frame.h3zSquare then frame.h3zSquare:Hide() end
     if frame.h3zTint then frame.h3zTint:Hide() end
     HideV3(frame)
+    HideBox(frame)
+    if FS.HideSlab then FS.HideSlab(frame) end
     if frame.portrait then frame.portrait:SetAlpha(1) end
     if frame.healthText then frame.healthText:SetAlpha(1) end
     if frame.powerBar then frame.powerBar:SetAlpha(1) end
@@ -624,6 +643,12 @@ end
 -- this style placed the bars (square), false to let the normal stack do it.
 function FS.RelayoutBars(frame, unitKey)
     local s = Cfg()
+    -- Modern v4: the bars live in the slab
+    if s and s.style == "roundv4" and frame.h3zStyled and UNIT_OF[unitKey] and unitKey ~= "pet"
+        and frame.h3zSlab and frame.h3zSlab.on and FS.LayoutSlab then
+        FS.LayoutSlab(frame, unitKey)
+        return true
+    end
     local v3 = s and s.style == "roundv3"
     if not (s and frame.h3zStyled and (s.style == "square" or v3) and UNIT_OF[unitKey] and unitKey ~= "pet") then
         return false
@@ -704,6 +729,381 @@ local function ApplySquare(frame, unitKey, s)
     end
 end
 
+---------------------------------------------------------------------------
+-- Modern v3 "Box": no portrait; the bar fills the frame in the unit's colour with a soft
+-- gradient, the name above it in capitals (white, then the unit's colour), a big health
+-- number at the bar's end, the value and shields inside the bar, the class icon and level,
+-- a small power line in the middle (target and focus), and the execute line.
+---------------------------------------------------------------------------
+local function BoxParts(frame)
+    local x = frame.h3zBox
+    if x then return x end
+    local hb = frame.healthBar
+    if not hb then return nil end
+    local BX = ns.BoxStyle
+    x = {}
+    local layer = CreateFrame("Frame", nil, frame)
+    layer:SetAllPoints(frame)
+    layer:SetFrameLevel(hb:GetFrameLevel() + 6)
+    layer:EnableMouse(false)
+    x.layer = layer
+    x.name = BX.Text(layer, 14, "LEFT")
+    x.pct = BX.Text(layer, 26, "RIGHT")
+    x.val = BX.Text(layer, 10, "RIGHT")
+    x.lvl = BX.Text(layer, 10, "RIGHT")
+    x.icon = layer:CreateTexture(nil, "ARTWORK")
+    x.icon:Hide()
+    x.badge = layer:CreateTexture(nil, "OVERLAY")
+    x.badge:SetSize(14, 14)
+    x.badge:Hide()
+    -- power: a short line along the bottom of the bar with its number above
+    x.pow = CreateFrame("StatusBar", nil, layer)
+    x.pow:SetStatusBarTexture(WHITE)
+    x.pow:SetMinMaxValues(0, 1)
+    x.powBg = x.pow:CreateTexture(nil, "BACKGROUND")
+    x.powBg:SetAllPoints()
+    x.powBg:SetColorTexture(0, 0, 0, 0.65)
+    x.powText = BX.Text(layer, 10, "CENTER")
+    -- execute line: the edge of an invisible bar filled to the execute percent
+    local ex = CreateFrame("StatusBar", nil, hb)
+    ex:SetAllPoints(hb)
+    ex:SetFrameLevel(hb:GetFrameLevel() + 4)
+    ex:SetStatusBarTexture(WHITE)
+    ex:SetStatusBarColor(0, 0, 0, 0)
+    ex:SetMinMaxValues(0, 100)
+    ex:EnableMouse(false)
+    local line = ex:CreateTexture(nil, "OVERLAY", nil, 7)
+    line:SetTexture(WHITE)
+    line:SetPoint("TOPLEFT", ex:GetStatusBarTexture(), "TOPRIGHT", -1, 0)
+    line:SetPoint("BOTTOMLEFT", ex:GetStatusBarTexture(), "BOTTOMRIGHT", -1, 0)
+    ex.line = line
+    ex:Hide()
+    x.exec = ex
+    frame.h3zBox = x
+    return x
+end
+
+function HideBox(frame)
+    local x = frame.h3zBox
+    if not x then return end
+    x.on = false
+    x.layer:Hide()
+    x.exec:Hide()
+    if ns.BoxStyle then ns.BoxStyle.DropGradient(frame.healthBar) end
+    for _, k in ipairs({ "nameText", "healthText", "powerText", "levelBadge", "powerBar" }) do
+        if frame[k] and ns.BoxStyle then ns.BoxStyle.Unpark(frame[k]) end
+    end
+    if x.pips then x.pips:Hide() end
+    if FS.HideSubBars then FS.HideSubBars(frame, false) end
+    if frame.h3zNoSubBars then
+        frame.h3zNoSubBars = nil
+        FS.SubBarsChanged()
+    end
+    if frame.nameText then frame.nameText:SetAlpha(1) end
+    if frame.healthText then frame.healthText:SetAlpha(1) end
+    if frame.powerText then frame.powerText:SetAlpha(1) end
+    if frame.powerBar then frame.powerBar:SetAlpha(1) end
+end
+FS.HideBox = HideBox
+
+-- combo points: small pips just under the player bar's end (cat form, rogues), lit as you build them
+local MAX_PIPS = 7
+local function ComboPips(frame, x)
+    if x.pips then return x.pips end
+    local pips = CreateFrame("Frame", nil, x.layer)
+    pips:SetSize(10, 8)
+    pips.dots = {}
+    for i = 1, MAX_PIPS do
+        local d = pips:CreateTexture(nil, "OVERLAY")
+        d:SetTexture(WHITE)
+        d.bg = pips:CreateTexture(nil, "ARTWORK")
+        d.bg:SetTexture(WHITE)
+        d.bg:SetVertexColor(0, 0, 0, 0.75)
+        pips.dots[i] = d
+    end
+    x.pips = pips
+    return pips
+end
+
+local function ComboValues()
+    local cpType = (Enum and Enum.PowerType and Enum.PowerType.ComboPoints) or 4
+    local okM, max = pcall(UnitPowerMax, "player", cpType)
+    local okC, cur = pcall(UnitPower, "player", cpType)
+    if not okC or cur == nil or IsSecret(cur) then
+        if GetComboPoints then
+            local ok2, c2 = pcall(GetComboPoints, "player", "target")
+            if ok2 and c2 and not IsSecret(c2) then cur = c2 end
+        end
+    end
+    if not okM or not max or IsSecret(max) or max <= 0 then max = 5 end
+    if type(cur) ~= "number" or IsSecret(cur) then return nil end
+    return cur, math.min(MAX_PIPS, max)
+end
+
+function FS.UpdateCombo(frame, x, s)
+    local pips = x.pips
+    local want = x.comboOn
+    local cur, max
+    if want then
+        cur, max = ComboValues()
+        -- only for energy users (rogues, druids in cat form) or while points are up
+        local okT, pType = pcall(UnitPowerType, "player")
+        local energy = okT and not IsSecret(pType) and pType == ((Enum and Enum.PowerType and Enum.PowerType.Energy) or 3)
+        if not cur or (not energy and cur <= 0) then want = false end
+    end
+    if not want then
+        if pips then pips:Hide() end
+        return
+    end
+    pips = ComboPips(frame, x)
+    -- one row right under the bar, as wide as the bar, one segment per point
+    local hb = frame.healthBar
+    local gap = 2
+    local h = 4
+    local total = hb:GetWidth() or 200
+    local w = (total - (max - 1) * gap) / max
+    pips:ClearAllPoints()
+    pips:SetPoint("TOPLEFT", hb, "BOTTOMLEFT", 0, -3)
+    pips:SetPoint("TOPRIGHT", hb, "BOTTOMRIGHT", 0, -3)
+    pips:SetHeight(h)
+    local _, class = UnitClass("player")
+    local c = class and (CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS)[class]
+    for i = 1, MAX_PIPS do
+        local d = pips.dots[i]
+        if i <= max then
+            d:ClearAllPoints()
+            d:SetPoint("TOPLEFT", pips, "TOPLEFT", (i - 1) * (w + gap), 0)
+            d:SetSize(w, h)
+            d.bg:ClearAllPoints()
+            d.bg:SetPoint("TOPLEFT", d, "TOPLEFT", -1, 1)
+            d.bg:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT", 1, -1)
+            d.bg:Show()
+            if i <= cur then
+                d:SetVertexColor(1, 0.82, 0.18, 1)
+            else
+                d:SetVertexColor(c and c.r * 0.25 or 0.2, c and c.g * 0.25 or 0.2, c and c.b * 0.25 or 0.2, 0.9)
+            end
+            d:Show()
+        else
+            d:Hide(); d.bg:Hide()
+        end
+    end
+    pips:Show()
+end
+
+-- the extra bars the unit frames stack under the player (druid mana while shifted, ...) stay
+-- out of sight in the Box look unless you want them; their numbers/icons elsewhere stay
+local function HideSubBars(frame, hide)
+    for _, e in ipairs(frame.h3zSubBars or {}) do
+        local bar = e.bar
+        if bar then
+            if hide then
+                if not bar.h3zBoxAlphaHook then
+                    bar.h3zBoxAlphaHook = true
+                    hooksecurefunc(bar, "SetAlpha", function(self, a)
+                        if self.h3zBoxHidden and a ~= 0 then self:SetAlpha(0) end
+                    end)
+                end
+                bar.h3zBoxHidden = true
+                bar:SetAlpha(0)
+            elseif bar.h3zBoxHidden then
+                bar.h3zBoxHidden = nil
+                bar:SetAlpha(frame.healthBar and frame.healthBar:GetAlpha() or 1)
+            end
+        end
+    end
+    local tray = frame.h3zTray
+    if tray then tray:SetAlpha(hide and 0 or 1) end
+    -- the frame's background shape stretched down over the extra bars: back to the frame alone
+    local shape = frame.h3zShape
+    if hide and shape then
+        shape:ClearAllPoints()
+        shape:SetPoint("TOPLEFT", frame, "TOPLEFT", 0, 0)
+        shape:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", 0, 0)
+    end
+end
+FS.HideSubBars = HideSubBars
+
+-- the player's extra bars turned on / off with the look: lay them out again, and let the
+-- form bars (shift icons) know, so they drop their bars and move their icons
+function FS.SubBarsChanged()
+    C_Timer.After(0, function()
+        local uf = ns.H3z0UI_UnitFrames
+        if uf and uf.RelayoutBars then pcall(uf.RelayoutBars, uf, "player") end
+        local fw = _G.H3z0UI_Formwise
+        if fw and fw.frame and fw.Relayout then pcall(fw.Relayout, fw) end
+    end)
+end
+
+-- the numbers and colours (called on every health change by the unit frames, and on events)
+function FS.UpdateBox(unitKey)
+    if FS.UpdateSlab then pcall(FS.UpdateSlab, unitKey) end
+    local frame = GetFrame(unitKey)
+    local x = frame and frame.h3zBox
+    if not (x and x.on) then return end
+    local BX = ns.BoxStyle
+    local unit = UNIT_OF[unitKey]
+    if not UnitExists(unit) then return end
+    -- the frame's own texts, level badge and power bar stay parked out of sight
+    for _, k in ipairs({ "nameText", "healthText", "powerText", "levelBadge", "powerBar" }) do
+        if frame[k] then BX.Park(frame[k]) end
+    end
+    if unitKey == "player" then
+        HideSubBars(frame, x.hideSubs)
+        FS.UpdateCombo(frame, x, nil)
+    end
+    local r, g, b = BX.UnitColor(unit)
+    pcall(BX.SetTwoTone, x.name, UnitName(unit), r, g, b, unitKey ~= "player")
+    -- the bar in the unit's colour (with the gradient laid over it while that is on)
+    if frame.healthBar then frame.healthBar:SetStatusBarColor(r, g, b) end
+    if x.bigOn then pcall(BX.SetHealthPercent, x.pct, unit) end
+    pcall(BX.SetHealthValue, x.val, unit)
+    if x.iconOn then BX.SetClassIcon(x.icon, unit) else x.icon:Hide() end
+    local below = (x.pips and x.pips:IsShown()) and 7 or 0
+    -- the level sits under the class icon (below the combo points when they show), or under the bar's end
+    if x.lvlOn and frame.healthBar then
+        x.lvl:ClearAllPoints()
+        if x.icon:IsShown() then
+            -- just under the bar, centred below the class icon
+            local drop = ((x.icon:GetHeight() or 0) - (frame.healthBar:GetHeight() or 0)) / 2
+            x.lvl:SetPoint("TOP", x.icon, "BOTTOM", 0, drop - 2 - below)
+            x.lvl:SetJustifyH("CENTER")
+        elseif RIGHT_SIDE[unitKey] then
+            x.lvl:SetPoint("TOPRIGHT", frame.healthBar, "BOTTOMRIGHT", -2, -2 - below)
+            x.lvl:SetJustifyH("RIGHT")
+        else
+            x.lvl:SetPoint("TOPLEFT", frame.healthBar, "BOTTOMLEFT", 2, -2 - below)
+            x.lvl:SetJustifyH("LEFT")
+        end
+    end
+    if x.lvlOn then x.lvl:SetText(BX.LevelText(unit)) end
+    -- elite / rare / boss badge beside the name
+    local kind
+    if unitKey ~= "player" then
+        local ok, c = pcall(UnitClassification, unit)
+        if ok and c ~= nil and not IsSecret(c) then kind = c end
+    end
+    local atlas = kind and BADGE_ATLAS[kind]
+    if atlas and x.badge.SetAtlas and pcall(x.badge.SetAtlas, x.badge, atlas) then x.badge:Show() else x.badge:Hide() end
+    -- power line
+    if x.powOn then
+        local okT, pType = pcall(UnitPowerType, unit)
+        local okM, pm = pcall(UnitPowerMax, unit, okT and pType or nil)
+        local okC, pc = pcall(UnitPower, unit, okT and pType or nil)
+        if okM and okC and pm ~= nil then
+            pcall(x.pow.SetMinMaxValues, x.pow, 0, pm)
+            pcall(x.pow.SetValue, x.pow, pc)
+        end
+        x.pow:SetStatusBarColor(BX.PowerColor(unit))
+        BX.SetPowerValue(x.powText, unit)
+    end
+    -- execute line on enemies you can attack
+    local line = false
+    if x.execOn then
+        local ok, can = pcall(UnitCanAttack, "player", unit)
+        line = ok and (IsSecret(can) or can) and true or false
+    end
+    if line then
+        local lr, lg, lb = 1, 1, 1
+        if x.execClass then
+            local _, class = UnitClass("player")
+            local c = class and (CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS)[class]
+            if c then lr, lg, lb = c.r, c.g, c.b end
+        end
+        x.exec.line:SetVertexColor(lr, lg, lb, 0.95)
+        x.exec:Show()
+    else
+        x.exec:Hide()
+    end
+end
+
+local function ApplyBox(frame, unitKey, s)
+    if frame.h3zRound then frame.h3zRound:Hide() end
+    if frame.h3zSquare then frame.h3zSquare:Hide() end
+    if frame.h3zTint then frame.h3zTint:Hide() end
+    HideV3(frame)
+    local x = BoxParts(frame)
+    if not x then return end
+    local BX = ns.BoxStyle
+    local hb = frame.healthBar
+    local right = RIGHT_SIDE[unitKey] and true or false
+    local px = PixelRound(1, frame)
+    if frame.powerBar then frame.powerBar:SetAlpha(0) end
+    SquareBars(frame, unitKey, 0, px)
+    x.on = true
+    x.layer:Show()
+    x.bigOn = s.bigNumber ~= false
+    x.iconOn = s.classIcon ~= false
+    x.lvlOn = s.showLevel ~= false
+    if unitKey == "player" then
+        x.powOn = s.playerPower ~= false
+    else
+        x.powOn = s.powerLine ~= false
+    end
+    x.execOn = s.execute and unitKey ~= "player" and true or false
+    x.execClass = s.executeClass and true or false
+    x.comboOn = unitKey == "player" and s.comboPoints ~= false
+    x.hideSubs = unitKey == "player" and s.subBars ~= true
+    if unitKey == "player" and (frame.h3zNoSubBars or false) ~= x.hideSubs then
+        frame.h3zNoSubBars = x.hideSubs or nil
+        FS.SubBarsChanged()
+    end
+    hb.h3zBoxUnit = UNIT_OF[unitKey]
+    if s.gradient ~= false then BX.KeepGradient(hb, right) else BX.DropGradient(hb) end
+
+    local font = BX.Font()
+    local ts = tonumber(s.textSize) or 11
+    local h = frame:GetHeight() or 26
+    x.name:SetFont(font, ts + 3, "OUTLINE")
+    x.pct:SetFont(font, math.max(14, math.floor(h * 0.95 + ts * 0.5)), "OUTLINE")
+    x.val:SetFont(font, math.max(8, ts - 1), "OUTLINE")
+    x.lvl:SetFont(font, math.max(8, ts - 1), "OUTLINE")
+    x.powText:SetFont(font, math.max(8, ts - 1), "OUTLINE")
+    -- class icon: fills the bar's height by default (0), or the size you set (it may stick out)
+    local iconSize = tonumber(s.iconSize) or 0
+    if iconSize <= 0 then iconSize = math.max(12, math.floor(h - 4)) end
+    x.icon:SetSize(iconSize, iconSize)
+
+    for _, fs in ipairs({ x.name, x.pct, x.val, x.lvl, x.powText }) do fs:ClearAllPoints() end
+    x.icon:ClearAllPoints(); x.badge:ClearAllPoints(); x.pow:ClearAllPoints()
+    if right then
+        -- target: big number on the left, name on the right, value bottom left, level bottom right
+        x.name:SetPoint("BOTTOMRIGHT", hb, "TOPRIGHT", -2, 2); x.name:SetJustifyH("RIGHT")
+        x.badge:SetPoint("RIGHT", x.name, "LEFT", -3, 0)
+        x.pct:SetPoint("BOTTOMLEFT", hb, "LEFT", 4, -2); x.pct:SetJustifyH("LEFT")
+        x.val:SetPoint("BOTTOMLEFT", hb, "BOTTOMLEFT", 4, 2); x.val:SetJustifyH("LEFT")
+        x.icon:SetPoint("RIGHT", hb, "RIGHT", -2, 0)
+        x.lvl:SetPoint("BOTTOMRIGHT", hb, "BOTTOMRIGHT", -(x.iconOn and (iconSize + 6) or 4), 2); x.lvl:SetJustifyH("RIGHT")
+    else
+        x.name:SetPoint("BOTTOMLEFT", hb, "TOPLEFT", 2, 2); x.name:SetJustifyH("LEFT")
+        x.badge:SetPoint("LEFT", x.name, "RIGHT", 3, 0)
+        x.pct:SetPoint("BOTTOMRIGHT", hb, "RIGHT", -4, -2); x.pct:SetJustifyH("RIGHT")
+        x.val:SetPoint("BOTTOMRIGHT", hb, "BOTTOMRIGHT", -4, 2); x.val:SetJustifyH("RIGHT")
+        x.icon:SetPoint("LEFT", hb, "LEFT", 2, 0)
+        x.lvl:SetPoint("BOTTOMLEFT", hb, "BOTTOMLEFT", x.iconOn and (iconSize + 6) or 4, 2); x.lvl:SetJustifyH("LEFT")
+    end
+    x.pct:SetShown(x.bigOn)
+    x.lvl:SetShown(x.lvlOn)
+    -- the power line sits in the middle at the bottom of the bar
+    local w = math.max(30, math.floor((hb:GetWidth() or 200) * 0.28))
+    x.pow:SetSize(w, math.max(2, PixelRound(2, frame)))
+    x.pow:SetPoint("BOTTOM", hb, "BOTTOM", 0, 2)
+    x.powText:SetPoint("BOTTOM", x.pow, "TOP", 0, 0)
+    x.pow:SetShown(x.powOn)
+    x.powText:SetShown(x.powOn)
+    x.exec:SetValue(tonumber(s.executePct) or 20)
+    x.exec.line:SetWidth(PixelRound(2, frame))
+
+    for _, k in ipairs({ "nameText", "healthText", "powerText", "levelBadge", "powerBar" }) do
+        if frame[k] then BX.Park(frame[k]) end
+    end
+    frame.h3zSplitHealth = function(f)
+        local k = f.unitKey or unitKey
+        pcall(FS.UpdateBox, k)
+    end
+    FS.UpdateBox(unitKey)
+end
+
 -- Modern v3: a slim bar that fills the frame, no power bar on it (the Resource Bars show it)
 local function ApplyV3Bars(frame, unitKey)
     local px = PixelRound(1, frame)
@@ -765,18 +1165,22 @@ function FS.ApplyUnit(unitKey)
         frame:SetHeight(PixelRound(h, frame))
     end
 
+    if s.style == "roundv4" then
+        if FS.ApplySlab then FS.ApplySlab(frame, unitKey, s) end
+        return
+    end
+    if FS.HideSlab then FS.HideSlab(frame) end
+    if s.style == "roundv3" then
+        ApplyBox(frame, unitKey, s)
+        return
+    end
+    HideBox(frame)
     if s.style == "square" then
         ApplySquare(frame, unitKey, s)
     else
         ApplyRound(frame, unitKey, s)
     end
-
-    if s.style == "roundv3" then
-        ApplyV3Bars(frame, unitKey)
-        ApplyV3Extras(frame, unitKey, s)
-    else
-        HideV3(frame)
-    end
+    HideV3(frame)
 
     FS.UpdatePortrait(unitKey)
 end
@@ -822,6 +1226,12 @@ local function HookUF()
     if uf.RefreshAll then
         hooksecurefunc(uf, "RefreshAll", function() FS.ApplyAll() end)
     end
+    -- the Box look shows the level inside the bar: the level badge under the portrait stays away
+    if uf.UpdateLevel then
+        hooksecurefunc(uf, "UpdateLevel", function(fr)
+            if fr and fr.levelBadge and ((fr.h3zBox and fr.h3zBox.on) or (fr.h3zSlab and fr.h3zSlab.on)) then fr.levelBadge:Hide() end
+        end)
+    end
 end
 
 local ev = CreateFrame("Frame")
@@ -839,7 +1249,25 @@ local CAST_EVENTS = {
     UNIT_SPELLCAST_EMPOWER_START = true, UNIT_SPELLCAST_EMPOWER_STOP = true,
 }
 for name in pairs(CAST_EVENTS) do pcall(ev.RegisterEvent, ev, name) end
+pcall(ev.RegisterEvent, ev, "UPDATE_SHAPESHIFT_FORM")
+local BOX_EVENTS = { UNIT_POWER_UPDATE = true, UNIT_POWER_FREQUENT = true, UNIT_MAXPOWER = true, UNIT_DISPLAYPOWER = true,
+    UNIT_ABSORB_AMOUNT_CHANGED = true, UNIT_NAME_UPDATE = true, UNIT_LEVEL = true, UNIT_CLASSIFICATION_CHANGED = true }
+for name in pairs(BOX_EVENTS) do pcall(ev.RegisterEvent, ev, name) end
 ev:SetScript("OnEvent", function(_, event, unit)
+    if event == "UPDATE_SHAPESHIFT_FORM" then
+        FS.UpdateBox("player")
+        C_Timer.After(0.15, function() FS.UpdateBox("player") end)
+        return
+    end
+    if BOX_EVENTS[event] then
+        if unit and UNIT_OF[unit] then
+            FS.UpdateBox(unit)
+            if event == "UNIT_LEVEL" or event == "UNIT_NAME_UPDATE" then
+                C_Timer.After(0, function() FS.UpdateBox(unit) end)
+            end
+        end
+        return
+    end
     if CAST_EVENTS[event] then
         if unit and UNIT_OF[unit] then FS.UpdateCast(unit) end
         return
@@ -856,9 +1284,20 @@ ev:SetScript("OnEvent", function(_, event, unit)
         end
     elseif event == "PLAYER_TARGET_CHANGED" then
         FS.UpdatePortrait("target")
+        FS.UpdateBox("target")
+        -- once more after the unit frames have done their own update of the new target
+        C_Timer.After(0, function() FS.UpdateBox("target"); FS.UpdateBox("targettarget"); FS.UpdateBox("player") end)
     elseif event == "PLAYER_FOCUS_CHANGED" then
         FS.UpdatePortrait("focus")
+        FS.UpdateBox("focus")
+        C_Timer.After(0, function() FS.UpdateBox("focus") end)
     elseif unit and UNIT_OF[unit] then
         FS.UpdatePortrait(unit)
     end
 end)
+
+-- for the Modern v4 slab (slabstyle.lua)
+FS._I = {
+    GetFrame = GetFrame, PixelRound = PixelRound, RingColor = RingColor, IsSecret = IsSecret,
+    UNIT_OF = UNIT_OF, RIGHT_SIDE = RIGHT_SIDE, HideV3 = function(f) if HideV3 then HideV3(f) end end,
+}

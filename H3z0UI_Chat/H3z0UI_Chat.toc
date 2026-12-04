@@ -1,13 +1,38 @@
 ## Interface: 120105, 120100, 120001, 120000, 16001
 ## Title: |cFF30D1FFH3z0 UI|r Chat
-## Notes: H3z0 UI glass chat. Requires the H3z0 UI core addon.
+## Notes: H3z0 UI chat: own transparent chat window with tabs, history, copy and button bar. Requires the H3z0 UI core addon.
 ## Author: H3z0
-## Version: 0.28.5
+## Version: 0.30.0
 ## Category: User Interface
 ## Group: H3z0UI
 ## Dependencies: H3z0UI
 ## IconTexture: Interface\AddOns\H3z0UI\assets\icon
+## SavedVariablesPerCharacter: H3z0UI_ChatHistory
+## LoadSavedVariablesFirst: 1
 
 bootstrap.lua
-chat\chat.lua
-chat\chat_layout.lua
+chat2\chat.lua
+chat2\modifiers\keyword_alert.lua
+chat2\modifiers\redundant_text.lua
+chat2\history_storage.lua
+chat2\history.lua
+chat2\hyperlinks.lua
+chat2\tab_filters.lua
+chat2\button_bar.lua
+chat2\copy.lua
+chat2\sounds.lua
+chat2\editbox_history.lua
+chat2\editbox_basics.lua
+chat2\channel_colors.lua
+chat2\message_store.lua
+chat2\channel_registry.lua
+chat2\message_format.lua
+chat2\message_capture.lua
+chat2\display_layer.lua
+chat2\tab_manager.lua
+chat2\combat_log_tab.lua
+chat2\conversation_manager.lua
+chat2\tab_ui.lua
+chat2\scrollbar_custom.lua
+chat2\blizzard_suppress.lua
+chat2\display_fallback.lua

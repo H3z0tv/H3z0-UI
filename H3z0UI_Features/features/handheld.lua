@@ -752,7 +752,7 @@ ns.Popups["H3Z0UI_DECK_RELOAD"] = {
     text = "Handheld Mode switched addons and the Edit Mode layout.\n\nReload the UI now?",
     button1 = RELOADUI or "Reload UI",
     button2 = LATER or "Later",
-    OnAccept = function() ReloadUI() end,
+    OnAccept = function() H3z0UI_ReloadUI() end,
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
 
@@ -1044,6 +1044,15 @@ end
 function Handheld.Reload()
     local addon = _G.H3z0UI
     if InCombatLockdown() then return end
+    -- clients that only reload from the player's own click get the Reload UI prompt instead
+    if ns.ReloadNeedsClick and ns.ReloadNeedsClick() then
+        if addon and addon.ShowSecureReloadPrompt then
+            addon:ShowSecureReloadPrompt("The UI mode was switched. Click Reload UI to finish.")
+        else
+            Handheld.ShowReloadConfirm()
+        end
+        return
+    end
     if addon and addon.SafeReload then pcall(addon.SafeReload, addon) else pcall(ReloadUI) end
     -- still here a moment later: the game did not allow it from this click
     C_Timer.After(1, function() Handheld.ShowReloadConfirm() end)
@@ -1136,7 +1145,7 @@ function Handheld.SetEnabled(on, silent, auto)
     if needReload and not auto and not silent and not InCombatLockdown() then
         Handheld.ApplyDataOnly()
         LoadPositions()
-        ReloadUI()
+        H3z0UI_ReloadUI()
         return
     end
 
@@ -1181,7 +1190,7 @@ function Handheld.SetPCController(on, silent)
     local changed = ApplyAddonSet(c.pcController)
     if not silent then
         Say("PC Controller " .. (c.pcController and "|cff00ff00ON|r - ConsolePort on, Crosshair Z off." or "|cffff5555OFF|r - Crosshair Z on, ConsolePort off."))
-        if changed then ReloadUI() end
+        if changed then H3z0UI_ReloadUI() end
     end
     return changed
 end
@@ -1202,7 +1211,7 @@ function Handheld.SetPCHandheld(on, silent)
             if not silent then Say("PC Handheld on - Steam Deck turned off (PC UI scale).") end
             c.deckChoice = false
             Handheld.ApplyDataOnly()
-            if not silent and not InCombatLockdown() then ReloadUI() end
+            if not silent and not InCombatLockdown() then H3z0UI_ReloadUI() end
             return
         end
         if pcHandheldOn then return end
@@ -1228,7 +1237,7 @@ function Handheld.SetSteamDeck(on, silent)
             c.deckChoice = true
             if not silent then Say("Steam Deck on - PC Handheld turned off (handheld UI scale).") end
             Handheld.ApplyDataOnly()
-            if not silent and not InCombatLockdown() then ReloadUI() end
+            if not silent and not InCombatLockdown() then H3z0UI_ReloadUI() end
             return
         end
         c.pcHandheld = false

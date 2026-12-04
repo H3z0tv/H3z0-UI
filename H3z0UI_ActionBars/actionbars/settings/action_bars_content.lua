@@ -335,6 +335,31 @@ local function BuildMasterSettingsTab(tabContent)
     headerAt("Skins & Glows")
     local sSkin = sectionAt()
 
+    -- Button Look: the whole look of the buttons; the Live Preview above shows it
+    local function ApplyButtonLook()
+        if _G.H3z0UI_ApplyModernButtons then pcall(_G.H3z0UI_ApplyModernButtons) end
+        if _G.H3z0UI_ApplyStreamerMode then pcall(_G.H3z0UI_ApplyStreamerMode) end
+        if PreviewState.refresh then PreviewState.refresh() end
+    end
+    if global.buttonLook == nil then global.buttonLook = "auto" end
+    if global.boxAccent == nil then global.boxAccent = true end
+    local lookDD = GUI:CreateFormDropdown(sSkin.frame, nil, {
+            { value = "auto", text = "Follow Modern Look" },
+            { value = "classic", text = "Classic" },
+            { value = "modern", text = "Modern (rounded)" },
+            { value = "box", text = "Box (Modern v3)" },
+        }, "buttonLook", global, ApplyButtonLook,
+        { description = "The look of the action buttons. Classic is the H3z0 skin, Modern has rounded tiles, Box has square tiles with a thin black frame and a class colour line (it goes with Modern v3). Follow Modern Look uses Modern when Modern Look > Modern Action Buttons is on. The Live Preview shows it, and Streamer Mode works on all of them." })
+    local accentW = GUI:CreateFormToggle(sSkin.frame, nil, "boxAccent", global, ApplyButtonLook,
+        { description = "Box look: a thin line in your class colour along the bottom of each button." })
+    sSkin.AddRow(
+        Opts.BuildSettingRow(sSkin.frame, "Button Look", lookDD),
+        Opts.BuildSettingRow(sSkin.frame, "Class Colour Line (Box)", accentW)
+    )
+    local streamerW = GUI:CreateFormToggle(sSkin.frame, nil, "streamerMode", global, ApplyButtonLook,
+        { description = "Hides the press and checked highlight on every action button, whatever the Button Look, so viewers can't see which keys you press. Same switch as H3z0 Features > Streamer Mode." })
+    sSkin.AddRow(Opts.BuildSettingRow(sSkin.frame, "Streamer Mode", streamerW))
+
     local skinNames = (ns.IconSkin and ns.IconSkin.GetSkinList and ns.IconSkin.GetSkinList()) or { "Default" }
     local glowSources = (ns.IconGlow and ns.IconGlow.GetSourceList and ns.IconGlow.GetSourceList()) or { "H3z0UI", "Off" }
 
@@ -434,6 +459,15 @@ local function BuildMasterSettingsTab(tabContent)
     )
 
     closeSection(s2)
+
+    headerAt("Bar 1 Pages")
+    local sPage = sectionAt()
+    if global.allowBarPaging == nil then global.allowBarPaging = false end
+    local pagingW = GUI:CreateFormToggle(sPage.frame, nil, "allowBarPaging", global, function()
+        if _G.H3z0UI_ApplyBar1Paging then _G.H3z0UI_ApplyBar1Paging() end
+    end, { description = "Off: Bar 1 always shows its own buttons (forms, stealth and vehicles still change it). On: the game's action bar pages work on Bar 1 (Shift+1 to Shift+6, Shift+mouse wheel). Page 4 shows the buttons of Bar 5 there." })
+    sPage.AddRow(Opts.BuildSettingRow(sPage.frame, "Allow Action Bar Pages on Bar 1", pagingW))
+    closeSection(sPage)
 
     headerAt(ns.L["Quick Keybind"])
     local s3 = sectionAt()

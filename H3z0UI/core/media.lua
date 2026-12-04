@@ -17,6 +17,10 @@ LSM:Register(FONT, "Poppins Medium", AssetPath .. "Poppins-Medium.ttf")
 LSM:Register(FONT, "Poppins SemiBold", AssetPath .. "Poppins-SemiBold.ttf")
 
 LSM:Register(FONT, "Expressway", AssetPath .. "Expressway.TTF")
+-- 0.30.0: the options window's font (SIL Open Font License, see Inter-OFL.txt)
+LSM:Register(FONT, "Inter", AssetPath .. "Inter-Medium.ttf")
+-- 0.30.0: page titles in the options window (SIL Open Font License, see assets/Marcellus-OFL.txt)
+LSM:Register(FONT, "Marcellus", AssetPath .. "Marcellus-Regular.ttf")
 
 local logoTexturePath = AssetPath .. "icon.tga"
 LSM:Register(BACKGROUND, "H3z0UI_logo", logoTexturePath)

@@ -1,0 +1,646 @@
+local ADDON_NAME, ns = ...
+local Helpers = ns.Helpers
+local UIKit = ns.UIKit
+
+local I = assert(ns.H3z0UI.Chat and ns.H3z0UI.Chat._internals,
+    "H3z0 UI Chat: display_layer.lua loaded before chat.lua. Check H3z0UI_Chat.toc — chat.lua must precede display_layer.lua.")
+
+ns.H3z0UI.Chat.DisplayLayer = ns.H3z0UI.Chat.DisplayLayer or {}
+local Display = ns.H3z0UI.Chat.DisplayLayer
+
+local Store = assert(ns.H3z0UI.Chat.MessageStore, "message_store.lua must load before display_layer.lua")
+
+local windows = {}
+local framePool = {}
+local activeWindowID = 1
+local storeSubscribed = false
+local nameCounter = 1
+
+local DRAG_STRIP_HEIGHT = 14
+local MIN_W, MIN_H = 220, 100
+
+local function IsLayoutModeActive()
+    return _G.H3z0UI_IsLayoutModeActive and _G.H3z0UI_IsLayoutModeActive() and true or false
+end
+
+local function ReanchorEditBoxToActiveWindow()
+    local EditBox = ns.H3z0UI.Chat.EditBoxBasics
+    if EditBox and EditBox.StyleEditBox and _G.ChatFrame1 then
+        EditBox.StyleEditBox(_G.ChatFrame1)
+        for frame in pairs(I.editBoxBackdrops or {}) do
+            if frame ~= _G.ChatFrame1 then EditBox.StyleEditBox(frame) end
+        end
+    end
+end
+
+local function GetCustomDisplaySettings()
+    local settings = I.GetSettings and I.GetSettings()
+    return settings and settings.customDisplay, settings
+end
+
+local function GetWindowsConfig()
+    local TM = ns.H3z0UI.Chat.TabManager
+    local cfg = TM and TM.GetWindowsConfig and TM.GetWindowsConfig()
+    return type(cfg) == "table" and cfg or {}
+end
+
+local function AnchorKeyFor(id)
+    return id == 1 and "chatFrame1" or ("chatWindow" .. id)
+end
+
+local function GetFrameAnchoringDB()
+    local core = Helpers and Helpers.GetCore and Helpers.GetCore()
+    local db = core and core.db and core.db.profile
+    if not db then return nil end
+    if type(db.frameAnchoring) ~= "table" then db.frameAnchoring = {} end
+    return db.frameAnchoring
+end
+
+local function SaveGeometry(win)
+    local wc = GetWindowsConfig()[win.id]
+    if not wc or not win.container then return end
+    wc.width  = math.floor((win.container:GetWidth()  or wc.width  or 430) + 0.5)
+    wc.height = math.floor((win.container:GetHeight() or wc.height or 190) + 0.5)
+end
+
+local function SaveFreePosition(win)
+    local fa = GetFrameAnchoringDB()
+    if not fa or not win.container then return end
+    local key = AnchorKeyFor(win.id)
+    local entry = fa[key]
+    if type(entry) == "table" and entry.parent and entry.parent ~= "disabled" then
+        return
+    end
+    local cx, cy = win.container:GetCenter()
+    if not cx or not cy then return end
+    local pw, ph = _G.UIParent:GetWidth(), _G.UIParent:GetHeight()
+    if type(entry) ~= "table" then
+        entry = {}
+        fa[key] = entry
+    end
+    entry.parent = "disabled"
+    entry.point, entry.relative = "CENTER", "CENTER"
+    entry.offsetX = math.floor(cx - pw / 2 + 0.5)
+    entry.offsetY = math.floor(cy - ph / 2 + 0.5)
+    if entry.sizeStable == nil then entry.sizeStable = true end
+end
+
+local ApplySavedGeometry
+local pendingGeometryRegen = false
+local regenWatcher
+
+local function EnsureRegenWatcher()
+    if regenWatcher or not _G.CreateFrame then return end
+    regenWatcher = CreateFrame("Frame")
+    regenWatcher:RegisterEvent("PLAYER_REGEN_ENABLED")
+    regenWatcher:SetScript("OnEvent", function()
+        if not pendingGeometryRegen then return end
+        pendingGeometryRegen = false
+        for i = 1, #windows do
+            ApplySavedGeometry(windows[i])
+        end
+    end)
+end
+
+local function GeometryBlockedInCombat(win)
+    if not ((type(_G.InCombatLockdown) == "function" and _G.InCombatLockdown())
+        or (type(_G.UnitAffectingCombat) == "function" and _G.UnitAffectingCombat("player"))) then
+        return false
+    end
+    if ns._inInitSafeWindow then return false end
+    local c = win.container
+    if c and c.IsAnchoringRestricted and c:IsAnchoringRestricted() then
+        return true
+    end
+    return false
+end
+
+function ApplySavedGeometry(win)
+    local wc = GetWindowsConfig()[win.id]
+    if not wc or not win.container then return end
+    if GeometryBlockedInCombat(win) then
+        pendingGeometryRegen = true
+        EnsureRegenWatcher()
+        return
+    end
+    win.container:SetSize(wc.width or 430, wc.height or 190)
+
+    local key = AnchorKeyFor(win.id)
+    local fa = GetFrameAnchoringDB()
+
+    local pos = wc.position
+    if fa and type(pos) == "table" and pos.point then
+        local entry = fa[key]
+        local hasRealParent = type(entry) == "table" and entry.parent
+            and entry.parent ~= "disabled" and entry.parent ~= "screen"
+        if not hasRealParent then
+            fa[key] = {
+                parent     = "disabled",
+                point      = pos.point,
+                relative   = pos.relPoint or pos.point,
+                offsetX    = pos.x or 0,
+                offsetY    = pos.y or 0,
+                sizeStable = true,
+            }
+        end
+    end
+    wc.position = nil
+
+    if IsLayoutModeActive() and win.container:GetNumPoints() > 0 then
+        return
+    end
+    if fa and fa[key] then
+        if _G.H3z0UI_ApplyFrameAnchor then
+            _G.H3z0UI_ApplyFrameAnchor(key)
+        end
+    else
+        win.container:ClearAllPoints()
+        win.container:SetPoint("BOTTOMLEFT", _G.UIParent, "BOTTOMLEFT", 35, 40)
+    end
+end
+
+local function EnsureFrameResolver(id)
+    if id == 1 then return end
+    if not _G.H3z0UI_RegisterFrameResolver then return end
+    _G.H3z0UI_RegisterFrameResolver(AnchorKeyFor(id), {
+        resolver = function()
+            local w = windows[id]
+            return w and w.container
+        end,
+        displayName = "Chat Window " .. id,
+        category = "Display",
+        order = 7 + id,
+    })
+end
+
+local function ApplyTheme(win)
+    if not win.container then return end
+    local cd, settings = GetCustomDisplaySettings()
+    local bgColor, borderColor
+    if I.GetChatSurfaceColors then
+        bgColor, borderColor = I.GetChatSurfaceColors(settings)
+    end
+    if not bgColor then
+        local theme = I.GetThemeColors and I.GetThemeColors()
+        bgColor    = (theme and theme.bg)     or { 0, 0, 0, 0.25 }
+        borderColor = (theme and theme.border) or { 0, 0, 0, 1 }
+    end
+    if Helpers and Helpers.SetFrameBackdropColor then
+        local bgAlpha = bgColor[4] or 0.25
+        local glass = settings and settings.glass
+        if glass and glass.enabled == false then
+            bgAlpha = 0
+        end
+        Helpers.SetFrameBackdropColor(win.container,
+            bgColor[1] or 0, bgColor[2] or 0, bgColor[3] or 0, bgAlpha)
+        Helpers.SetFrameBackdropBorderColor(win.container,
+            borderColor[1] or 0, borderColor[2] or 0, borderColor[3] or 0, borderColor[4] or 1)
+    end
+    local smf = win.smf
+    if smf then
+        local fade = settings and settings.fade
+        if fade and fade.enabled then
+            smf:SetFading(true)
+            smf:SetTimeVisible(type(fade.delay) == "number" and fade.delay > 0 and fade.delay or 15)
+        else
+            smf:SetFading(false)
+        end
+        local globalFont = Helpers and Helpers.GetGeneralFont and Helpers.GetGeneralFont()
+        local fontCfg = settings and settings.font
+        local custom = fontCfg and fontCfg.useCustom == true
+
+        local fontPath = globalFont
+        if custom and fontCfg.family and ns.LSM and ns.LSM.Fetch then
+            local resolved = ns.LSM:Fetch("font", fontCfg.family, true)
+            if resolved then fontPath = resolved end
+        end
+
+        if fontPath then
+            local size = 13
+            if custom then
+                local s = fontCfg.size
+                if type(s) == "number" and s > 0 then size = s end
+            elseif _G.GetChatWindowInfo then
+                local _, winSize = _G.GetChatWindowInfo(1)
+                if type(winSize) == "number" and winSize > 0 and winSize < 64 then
+                    size = winSize
+                end
+            end
+            local flags = ""
+            if custom and type(fontCfg.outline) == "string" then
+                flags = fontCfg.outline
+            end
+            I.chatFontPath, I.chatFontSize, I.chatFontFlags = fontPath, size, flags
+            local family = Helpers and Helpers.GetFontFamilyObject and Helpers.GetFontFamilyObject(fontPath, size, flags)
+            if family then
+                smf:SetFontObject(family)
+                I.chatFontObject = family
+            elseif _G.CreateFont then
+                local fo = _G.H3z0UI_CustomChatFontObject or _G.CreateFont("H3z0UI_CustomChatFontObject")
+                fo:SetFont(fontPath, size, flags)
+                smf:SetFontObject(fo)
+                I.chatFontObject = fo
+            else
+                smf:SetFontObject(_G.ChatFontNormal)
+                I.chatFontObject = nil
+            end
+        else
+            smf:SetFontObject(_G.ChatFontNormal)
+            I.chatFontObject = nil
+            I.chatFontPath, I.chatFontSize, I.chatFontFlags = nil, nil, nil
+        end
+        local CL = ns.H3z0UI.Chat.CombatLogTab
+        if CL and CL.RefreshFont then CL.RefreshFont() end
+        smf:SetJustifyH("LEFT")
+        if cd then smf:SetMaxLines(cd.maxLines or 1000) end
+    end
+end
+
+local function RefreshInteractionState()
+    local layoutActive = IsLayoutModeActive()
+    for i = 1, #windows do
+        local win = windows[i]
+        if win.dragHandle  then win.dragHandle:EnableMouse(layoutActive)  end
+        if win.resizeGrip  then win.resizeGrip:EnableMouse(layoutActive)  end
+    end
+end
+
+local layoutCallbacksRegistered = false
+local function RegisterLayoutCallbacks()
+    if layoutCallbacksRegistered then return end
+    local core = _G.H3z0UI
+    if not core then return end
+    local registered = false
+    if type(core.RegisterLayoutModeEnter) == "function" then
+        core:RegisterLayoutModeEnter(RefreshInteractionState)
+        registered = true
+    end
+    if type(core.RegisterLayoutModeExit) == "function" then
+        core:RegisterLayoutModeExit(RefreshInteractionState)
+        registered = true
+    end
+    layoutCallbacksRegistered = registered
+end
+
+local PRODUCER_EVENTS = { ADDMESSAGE = true, BACKFILL = true, HISTORY = true }
+
+local function RenderEntry(win, entry)
+    if not win.smf then return end
+    local addMessage = win.smf.AddMessage
+    if type(addMessage) ~= "function" then return end
+    local r, g, b = entry.r or 1, entry.g or 1, entry.b or 1
+    if not entry.s then
+        local k = entry.k
+        local typeColor = ns.H3z0UI.Chat._typeColorResolver
+        if typeColor and k and not PRODUCER_EVENTS[entry.e]
+            and k ~= "CHANNEL" and k ~= "CHANNEL_NOTICE" then
+            local tr, tg, tb = typeColor(k, entry.ch)
+            if tr then r, g, b = tr, tg, tb end
+        else
+            local resolver = ns.H3z0UI.Chat._lineColorResolver
+            if resolver and entry.e then
+                local orR, orG, orB = resolver(entry.e, entry.ch and { [9] = entry.ch } or nil)
+                if orR then r, g, b = orR, orG, orB end
+            end
+        end
+    end
+    addMessage(win.smf, entry.m, r, g, b)
+end
+
+local function PassesFilter(win, entry)
+    if not win.filter then return true end
+    return win.filter(entry) and true or false
+end
+
+local function OnStoreAppend(entry)
+    for i = 1, #windows do
+        local win = windows[i]
+        if win.container and win.container:IsShown() and PassesFilter(win, entry) then
+            RenderEntry(win, entry)
+        end
+    end
+end
+
+function Display.SetActiveWindow(id)
+    id = tonumber(id) or 1
+    if not windows[id] then id = 1 end
+    if activeWindowID == id then return end
+    activeWindowID = id
+    ReanchorEditBoxToActiveWindow()
+end
+
+function Display.GetActiveWindow()
+    if not windows[activeWindowID] then return 1 end
+    return activeWindowID
+end
+
+local function CreateWindow(id)
+    local win = table.remove(framePool)
+    if win then
+        win.id = id
+        win.filter = nil
+        win.smf:Clear()
+        windows[id] = win
+        EnsureFrameResolver(id)
+        win.container:ClearAllPoints()
+        ApplySavedGeometry(win)
+        ApplyTheme(win)
+        win.container:Show()
+        RefreshInteractionState()
+        return win
+    end
+
+    win = { id = id }
+    local containerName, smfName
+    if id == 1 then
+        containerName = "H3z0UI_CustomChatFrame"
+        smfName       = "H3z0UI_CustomChatMessages"
+    else
+        nameCounter = nameCounter + 1
+        containerName = "H3z0UI_CustomChatFrame"  .. nameCounter
+        smfName       = "H3z0UI_CustomChatMessages" .. nameCounter
+    end
+
+    local container = CreateFrame("Frame", containerName, _G.UIParent, "BackdropTemplate")
+    win.container = container
+    container:SetFrameStrata("LOW")
+    container:SetClampedToScreen(true)
+    container:SetMovable(true)
+    container:SetResizable(true)
+    container:SetResizeBounds(MIN_W, MIN_H)
+    if UIKit and UIKit.ApplyPixelBackdrop then
+        UIKit.ApplyPixelBackdrop(container, 1, true)
+    end
+
+    local dragHandle = CreateFrame("Frame", nil, container)
+    win.dragHandle = dragHandle
+    dragHandle:SetPoint("TOPLEFT",  container, "TOPLEFT",  0, 0)
+    dragHandle:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, 0)
+    dragHandle:SetHeight(DRAG_STRIP_HEIGHT)
+    dragHandle:EnableMouse(true)
+    dragHandle:SetScript("OnMouseDown", function()
+        Display.SetActiveWindow(win.id)
+        if not IsLayoutModeActive() then return end
+        container:StartMoving()
+    end)
+    dragHandle:SetScript("OnMouseUp", function()
+        if not IsLayoutModeActive() then return end
+        container:StopMovingOrSizing()
+        SaveGeometry(win)
+        SaveFreePosition(win)
+    end)
+    if dragHandle.SetPropagateMouseMotion then
+        dragHandle:SetPropagateMouseMotion(true)
+    end
+
+    local resizeGrip = CreateFrame("Frame", nil, container)
+    win.resizeGrip = resizeGrip
+    resizeGrip:SetPoint("BOTTOMRIGHT", container, "BOTTOMRIGHT", 0, 0)
+    resizeGrip:SetSize(14, 14)
+    resizeGrip:EnableMouse(true)
+    resizeGrip:SetScript("OnMouseDown", function()
+        Display.SetActiveWindow(win.id)
+        if not IsLayoutModeActive() then return end
+        if container.SetResizable and container.IsResizable and not container:IsResizable() then
+            container:SetResizable(true)
+        end
+        container:StartSizing("BOTTOMRIGHT")
+    end)
+    resizeGrip:SetScript("OnMouseUp", function()
+        if not IsLayoutModeActive() then return end
+        container:StopMovingOrSizing()
+        SaveGeometry(win)
+        SaveFreePosition(win)
+    end)
+    if resizeGrip.SetPropagateMouseMotion then
+        resizeGrip:SetPropagateMouseMotion(true)
+    end
+
+    local cd = GetCustomDisplaySettings()
+    local linkHandler = CreateFrame(
+        "ScrollingMessageFrame", smfName .. "LinkHandler", container, "InlineHyperlinkFrameTemplate")
+    win.linkHandler = linkHandler
+    linkHandler:SetAllPoints(container)
+    linkHandler:UnregisterAllEvents()
+    linkHandler:SetScript("OnUpdate", nil)
+    linkHandler:SetScript("OnEvent", nil)
+    linkHandler:EnableMouse(false)
+    linkHandler:EnableMouseWheel(false)
+    if linkHandler.SetToplevel then linkHandler:SetToplevel(false) end
+    if linkHandler.ScrollBar then linkHandler.ScrollBar:Hide() end
+    linkHandler:SetScript("OnHyperlinkEnter", _G.ChatFrameMixin.OnHyperlinkEnter)
+    linkHandler:SetScript("OnHyperlinkLeave", _G.ChatFrameMixin.OnHyperlinkLeave)
+    linkHandler:SetHyperlinksEnabled(true)
+    linkHandler:Show()
+
+    local smf = CreateFrame("ScrollingMessageFrame", smfName, linkHandler)
+    win.smf = smf
+    smf:SetPoint("TOPLEFT",     container, "TOPLEFT",     6,  -(DRAG_STRIP_HEIGHT + 2))
+    smf:SetPoint("BOTTOMRIGHT", container, "BOTTOMRIGHT", -13, 6)
+    smf:SetJustifyH("LEFT")
+    smf:SetMaxLines((cd and cd.maxLines) or 1000)
+    smf:SetHyperlinksEnabled(true)
+    smf:SetHyperlinkPropagateToParent(true)
+    if smf.HookScript then
+        smf:HookScript("OnMouseDown", function()
+            Display.SetActiveWindow(win.id)
+        end)
+    end
+    if smf.EnableMouseWheel then
+        smf:EnableMouseWheel(true)
+    end
+    smf:SetScript("OnMouseWheel", function(self, delta)
+        if delta > 0 then
+            self:ScrollUp(); self:ScrollUp(); self:ScrollUp()
+        elseif _G.IsControlKeyDown and _G.IsControlKeyDown() then
+            self:ScrollToBottom()
+        else
+            self:ScrollDown(); self:ScrollDown(); self:ScrollDown()
+        end
+    end)
+
+    windows[id] = win
+    EnsureFrameResolver(id)
+    ApplySavedGeometry(win)
+    ApplyTheme(win)
+    RegisterLayoutCallbacks()
+    RefreshInteractionState()
+    return win
+end
+
+local function SyncChatWindowMovers()
+    local um = ns.H3z0UI_LayoutMode
+    if um and um.SyncChatWindowElements then
+        um:SyncChatWindowElements()
+    end
+end
+
+function Display.EnsureCreated()
+    local cfg = GetWindowsConfig()
+    for id = 1, #cfg do
+        if not windows[id] then CreateWindow(id) end
+    end
+    if not storeSubscribed then
+        storeSubscribed = true
+        Store.OnAppend(OnStoreAppend)
+    end
+    SyncChatWindowMovers()
+end
+
+function Display.CreateNewWindow()
+    if not windows[1] then return nil end
+    local cfg = GetWindowsConfig()
+    local TM = ns.H3z0UI.Chat.TabManager
+    local n = #cfg
+    cfg[n + 1] = {
+        width  = 430,
+        height = 190,
+        tabs = { TM and TM.NewDefaultTab and TM.NewDefaultTab() or { name = "Tab 1", groups = {}, channels = {}, invert = false } },
+    }
+    local id = n + 1
+    local fa = GetFrameAnchoringDB()
+    local key = AnchorKeyFor(id)
+    if fa and not fa[key] then
+        fa[key] = {
+            parent = "disabled", point = "CENTER", relative = "CENTER",
+            offsetX = 40 * n, offsetY = -30 * n, sizeStable = true,
+        }
+    end
+    CreateWindow(id)
+    local TabUI = ns.H3z0UI.Chat.TabUI
+    if TabUI and TabUI.EnsureAttached then TabUI.EnsureAttached() end
+    local Scrollbar = ns.H3z0UI.Chat.Scrollbar
+    if Scrollbar and Scrollbar.EnsureAttached then Scrollbar.EnsureAttached() end
+    local Copy = ns.H3z0UI.Chat.Copy
+    if Copy and Copy.EnsureCustomCopyButton then Copy.EnsureCustomCopyButton() end
+    SyncChatWindowMovers()
+    if I.NotifyChatSettingsChanged then I.NotifyChatSettingsChanged() end
+    return id
+end
+
+function Display.DeleteWindow(id)
+    id = tonumber(id)
+    if not id or id <= 1 or not windows[id] then return false end
+    local cfg = GetWindowsConfig()
+    if cfg[id] then table.remove(cfg, id) end
+    local win = table.remove(windows, id)
+    if win.container.StopMovingOrSizing then win.container:StopMovingOrSizing() end
+    win.container:Hide()
+    win.smf:Clear()
+    win.filter = nil
+    framePool[#framePool + 1] = win
+    for i = id, #windows do windows[i].id = i end
+    local oldCount = #windows + 1
+    local fa = GetFrameAnchoringDB()
+    if fa then
+        for j = id + 1, oldCount do
+            fa[AnchorKeyFor(j - 1)] = fa[AnchorKeyFor(j)]
+        end
+        fa[AnchorKeyFor(oldCount)] = nil
+    end
+    if _G.H3z0UI_UnregisterFrameResolver then
+        _G.H3z0UI_UnregisterFrameResolver(AnchorKeyFor(oldCount))
+    end
+    if activeWindowID == id then
+        activeWindowID = 1
+        ReanchorEditBoxToActiveWindow()
+    elseif activeWindowID > id then
+        activeWindowID = activeWindowID - 1
+    end
+    local TM = ns.H3z0UI.Chat.TabManager
+    if TM and TM.OnWindowDeleted then TM.OnWindowDeleted(id) end
+    local Conv = ns.H3z0UI.Chat.ConversationManager
+    if Conv and Conv.OnWindowDeleted then Conv.OnWindowDeleted(id) end
+    local TabUI = ns.H3z0UI.Chat.TabUI
+    if TabUI and TabUI.OnWindowDeleted then TabUI.OnWindowDeleted(id) end
+    local Scrollbar = ns.H3z0UI.Chat.Scrollbar
+    if Scrollbar and Scrollbar.OnWindowDeleted then Scrollbar.OnWindowDeleted() end
+    local Copy = ns.H3z0UI.Chat.Copy
+    if Copy and Copy.OnWindowDeleted then Copy.OnWindowDeleted() end
+    SyncChatWindowMovers()
+    if I.NotifyChatSettingsChanged then I.NotifyChatSettingsChanged() end
+    return true
+end
+
+function Display.Rebuild(windowID, filterFn)
+    local win = windows[tonumber(windowID) or 1]
+    if not win then return end
+    win.filter = filterFn
+    if not win.smf then return end
+    win.smf:Clear()
+    Store.ForEach(function(entry)
+        if PassesFilter(win, entry) then
+            RenderEntry(win, entry)
+        end
+    end)
+    win.smf:ScrollToBottom()
+end
+
+function Display.Refresh()
+    if not windows[1] then return end
+    local cd = GetCustomDisplaySettings()
+    if cd then Store.SetCap(cd.maxLines or 1000) end
+    Display.EnsureCreated()
+    local cfg = GetWindowsConfig()
+    for i = #windows, #cfg + 1, -1 do
+        Display.DeleteWindow(i)
+    end
+    for i = 1, #windows do
+        ApplySavedGeometry(windows[i])
+        ApplyTheme(windows[i])
+    end
+    SyncChatWindowMovers()
+end
+
+function Display.RefreshAppearance()
+    if not windows[1] then return end
+    for i = 1, #windows do
+        ApplyTheme(windows[i])
+    end
+end
+
+function Display.Show()
+    for i = 1, #windows do
+        if windows[i].container then windows[i].container:Show() end
+    end
+end
+
+function Display.Hide()
+    for i = 1, #windows do
+        if windows[i].container then windows[i].container:Hide() end
+    end
+end
+
+function Display.PersistGeometry(windowID)
+    local win = windows[tonumber(windowID) or 1]
+    if win then SaveGeometry(win) end
+end
+
+function Display.GetContainer(windowID)
+    local win = windows[tonumber(windowID) or 1]
+    return win and win.container
+end
+
+function Display.GetMessageFrame(windowID)
+    local win = windows[tonumber(windowID) or 1]
+    return win and win.smf
+end
+
+function Display.ForEachVisible(windowID, fn)
+    if type(fn) ~= "function" then return end
+    local win = windows[tonumber(windowID) or 1]
+    if not win then return end
+    Store.ForEach(function(entry)
+        if PassesFilter(win, entry) then
+            fn(entry)
+        end
+    end)
+end
+
+function Display.GetWindowCount()
+    return #windows
+end
+
+function Display.IsCreated()
+    return windows[1] ~= nil
+end

@@ -251,7 +251,7 @@ local function UpdateHealth(f)
     end
     f.status:SetText("")
     pcall(bar.SetMinMaxValues, bar, 0, UnitHealthMax(u))
-    pcall(bar.SetValue, bar, UnitHealth(u))
+    if ns.H3z0Motion then ns.H3z0Motion.SetBarValue(bar, UnitHealth(u)) else pcall(bar.SetValue, bar, UnitHealth(u)) end
 end
 
 local function RoleOf(u)

@@ -52,7 +52,199 @@ local function EnsureReloadEventFrame(self)
     return self.__reloadEventFrame
 end
 
+-- Some clients (Forever) only let the game itself reload the UI: a call from addon code is blocked
+-- (ADDON_ACTION_BLOCKED "Reload()"). There the reload is done by a secure button that runs /reload,
+-- which counts as the player's own click.
+local secureReloadPrompt
+local function ReloadNeedsClick()
+    if ns.Client and ns.Client.isForever then return true end
+    local db = H3z0UI.db and H3z0UI.db.global
+    return db and db.reloadNeedsClick == true or ns._reloadBlockedSeen == true
+end
+ns.ReloadNeedsClick = ReloadNeedsClick
+
+local function MakeSecureReload(parent, template)
+    local b = CreateFrame("Button", nil, parent, template or "SecureActionButtonTemplate")
+    b:SetAttribute("type", "macro")
+    b:SetAttribute("type1", "macro")
+    b:SetAttribute("macrotext", "/reload")
+    b:SetAttribute("macrotext1", "/reload")
+    -- acts on mouse-up on every client (with key-down action buttons on, a down/up pair can be skipped)
+    b:SetAttribute("useOnKeyDown", false)
+    b:RegisterForClicks("AnyUp")
+    return b
+end
+
+-- puts a secure /reload layer over an existing button; preClick runs first (saving settings etc.)
+-- The layer is a child of UIParent (never of our windows, so they don't become protected) and is
+-- detached as soon as combat starts; it comes back after combat if its button is still shown.
+local secureLayers = {}
+local function SyncLayer(layer)
+    if InCombatLockdown() then return end
+    local button = layer._h3zButton
+    if layer._h3zWanted and button and button:IsVisible() then
+        layer:ClearAllPoints()
+        layer:SetAllPoints(button)
+        -- above every window: our dialogs raise themselves when shown and would cover a same-strata layer
+        layer:SetFrameStrata("TOOLTIP")
+        layer:SetFrameLevel(50)
+        layer:Show()
+    else
+        layer:Hide()
+        layer:ClearAllPoints()
+    end
+end
+do
+    local w = CreateFrame("Frame")
+    w:RegisterEvent("PLAYER_REGEN_DISABLED")
+    w:RegisterEvent("PLAYER_REGEN_ENABLED")
+    w:SetScript("OnEvent", function(_, event)
+        for layer in pairs(secureLayers) do
+            if event == "PLAYER_REGEN_DISABLED" then
+                layer:Hide()
+                layer:ClearAllPoints()
+            else
+                SyncLayer(layer)
+            end
+        end
+    end)
+end
+
+function H3z0UI:AttachSecureReload(button, preClick)
+    if not button or InCombatLockdown() then return nil end
+    local layer = button._h3zSecureReload
+    if not layer then
+        layer = MakeSecureReload(UIParent)
+        layer._h3zButton = button
+        layer:HookScript("PreClick", function(self)
+            ns._secureReloadClick = true
+            if C_Timer and C_Timer.After then C_Timer.After(0, function() ns._secureReloadClick = nil end) end
+            if self._h3zPreClick then pcall(self._h3zPreClick) end
+        end)
+        layer:HookScript("OnEnter", function()
+            local sc = button:GetScript("OnEnter"); if sc then sc(button) end
+        end)
+        layer:HookScript("OnLeave", function()
+            local sc = button:GetScript("OnLeave"); if sc then sc(button) end
+        end)
+        button:HookScript("OnShow", function() SyncLayer(layer) end)
+        button:HookScript("OnHide", function() SyncLayer(layer) end)
+        button._h3zSecureReload = layer
+        secureLayers[layer] = true
+    end
+    layer._h3zPreClick = preClick
+    layer._h3zWanted = true
+    SyncLayer(layer)
+    if C_Timer and C_Timer.After then C_Timer.After(0, function() SyncLayer(layer) end) end
+    return layer
+end
+
+function H3z0UI:DetachSecureReload(button)
+    local layer = button and button._h3zSecureReload
+    if layer then
+        layer._h3zWanted = false
+        SyncLayer(layer)
+    end
+end
+
+local function ShowSecureReloadPrompt(message)
+    if InCombatLockdown() then
+        H3z0UICore.__pendingReload = true
+        EnsureReloadEventFrame(H3z0UICore)
+        print("|cFF30D1FFH3z0UI:|r " .. ns.L["Reload queued - will execute when combat ends."])
+        return
+    end
+    local f = secureReloadPrompt
+    if not f then
+        f = CreateFrame("Frame", "H3z0UI_SecureReloadPrompt", UIParent, "BackdropTemplate")
+        f:SetSize(300, 120)
+        f:SetPoint("CENTER", 0, 120)
+        f:SetFrameStrata("FULLSCREEN_DIALOG")
+        f:SetFrameLevel(600)
+        f:SetToplevel(true)
+        f:EnableMouse(true)
+        f:SetClampedToScreen(true)
+        if f.SetBackdrop then
+            f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+            f:SetBackdropColor(0.06, 0.07, 0.09, 0.97)
+            f:SetBackdropBorderColor(0.2, 0.83, 0.6, 1)
+        end
+        f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        f.title:SetPoint("TOP", 0, -14)
+        f.title:SetText("H3z0 UI")
+        f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        f.text:SetPoint("TOP", 0, -36)
+        f.text:SetWidth(270)
+        f.text:SetJustifyH("CENTER")
+
+        local function Btn(label, x, secure)
+            local b = secure and MakeSecureReload(f, "SecureActionButtonTemplate,BackdropTemplate")
+                or CreateFrame("Button", nil, f, "BackdropTemplate")
+            b:SetSize(110, 26)
+            b:SetPoint("BOTTOM", x, 14)
+            if b.SetBackdrop then
+                b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = 1 })
+                b:SetBackdropColor(0.12, 0.13, 0.16, 1)
+                b:SetBackdropBorderColor(0.35, 0.35, 0.35, 1)
+            end
+            b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            b.label:SetPoint("CENTER")
+            b.label:SetText(label)
+            b:SetScript("OnEnter", function(self) if self.SetBackdropBorderColor then self:SetBackdropBorderColor(0.2, 0.83, 0.6, 1) end end)
+            b:SetScript("OnLeave", function(self) if self.SetBackdropBorderColor then self:SetBackdropBorderColor(0.35, 0.35, 0.35, 1) end end)
+            return b
+        end
+        -- the Reload UI button itself is the secure /reload button (no layer that could end up underneath)
+        f.reload = Btn("Reload UI", -60, true)
+        f.reload:HookScript("PreClick", function()
+            ns._secureReloadClick = true
+            if C_Timer and C_Timer.After then C_Timer.After(0, function() ns._secureReloadClick = nil end) end
+        end)
+        f.later = Btn("Later", 60)
+        f.later:SetScript("OnClick", function() f:Hide() end)
+        -- closed before combat starts (it holds a secure button, which can't be hidden in combat)
+        f:RegisterEvent("PLAYER_REGEN_DISABLED")
+        f:SetScript("OnEvent", function(self)
+            if self:IsShown() then
+                self:Hide()
+                H3z0UICore.__pendingReload = true
+                EnsureReloadEventFrame(H3z0UICore)
+            end
+        end)
+        f:Hide()
+        secureReloadPrompt = f
+    end
+    f.text:SetText((message or "Click Reload UI to finish.") .. "\n|cff999999(or type /reload)|r")
+    f:Show()
+end
+H3z0UI.ShowSecureReloadPrompt = function(_, message) ShowSecureReloadPrompt(message) end
+
+-- one reload entry for every H3z0 UI module (prompt on clients that block addon reloads)
+_G.H3z0UI_ReloadUI = function()
+    if H3z0UI.SafeReload then H3z0UI:SafeReload() end
+end
+
+-- learn it the first time the game blocks a reload, so it never shows as an error again
+do
+    local watch = CreateFrame("Frame")
+    watch:RegisterEvent("ADDON_ACTION_BLOCKED")
+    watch:SetScript("OnEvent", function(_, _, addon, func)
+        if type(addon) ~= "string" or not addon:find("^H3z0UI") then return end
+        if func ~= "Reload()" and func ~= "UIReload()" then return end
+        ns._reloadBlockedSeen = true
+        local db = H3z0UI.db and H3z0UI.db.global
+        if db then db.reloadNeedsClick = true end
+        if C_Timer and C_Timer.After then C_Timer.After(0.1, function() ShowSecureReloadPrompt() end) end
+    end)
+end
+
 local function ReloadClientUI()
+    -- a secure /reload button is doing it already
+    if ns._secureReloadClick then return end
+    if ReloadNeedsClick() then
+        ShowSecureReloadPrompt()
+        return
+    end
     -- ReloadUI / C_UI.Reload are allowed from our code; UIReload is protected on Forever
     -- (calling it from here is reported as a blocked action), so it is only the last resort
     local tries = {
@@ -560,9 +752,8 @@ function H3z0UICore:RegisterPostEnable(callback)
 end
 
 function H3z0UICore:OnEnable()
-    SlashCmdList["RELOAD"] = function()
-        H3z0UI:SafeReload()
-    end
+    -- the game's own /reload is left alone: replacing it makes every /reload (typed or from a
+    -- button) run as addon code, which Forever blocks
 
     if self.InitializePixelPerfect then
         self:InitializePixelPerfect()

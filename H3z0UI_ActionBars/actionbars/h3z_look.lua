@@ -130,10 +130,25 @@ local function ModernSettings()
     return ML and ML.GetSettings and ML.GetSettings()
 end
 
-local function ModernButtonsOn()
-    local s = ModernSettings()
+-- Which look the action buttons wear (Action Bars > Button Look):
+--   auto    : follows Modern Look > Modern Action Buttons (the old behaviour)
+--   classic : H3z0 UI's classic skin
+--   modern  : rounded tiles
+--   box     : square tiles with a thin black frame and a class colour line (goes with Modern v3)
+local function ButtonLook()
     local gs = GetGlobalSettings()
-    return s and s.buttons ~= false and (not gs or gs.skinEnabled ~= false) and ns.Round ~= nil
+    if gs and gs.skinEnabled == false then return "classic" end
+    local v = gs and gs.buttonLook
+    if v == "classic" or v == "box" then return v end
+    if v == "modern" then return ns.Round and "modern" or "classic" end
+    local s = ModernSettings()
+    if s and s.buttons ~= false and ns.Round ~= nil then return "modern" end
+    return "classic"
+end
+_G.H3z0UI_ActionButtonLook = ButtonLook
+
+local function ModernButtonsOn()
+    return ButtonLook() == "modern"
 end
 
 local function HighlightTextures(b)
@@ -285,6 +300,180 @@ local function ModernButton(b, on)
     end
 end
 
+---------------------------------------------------------------------------
+-- Box buttons (Button Look = Box): square tiles with a thin black frame, a dark slot,
+-- a soft square shadow and a class colour line along the bottom. The cooldown swipe is
+-- fitted to the icon and pushed out by one pixel, so no thin strip of the icon shows next
+-- to it on a scale that is not pixel perfect. Press / hover / checked highlights sit on the
+-- icon; Streamer Mode still hides the press and checked ones, as on the other looks.
+---------------------------------------------------------------------------
+local function PixelOf(b)
+    if ns.Round and ns.Round.PixelSize then
+        local ok, px = pcall(ns.Round.PixelSize, b)
+        if ok and type(px) == "number" and px > 0 then return px end
+    end
+    local sc = b:GetEffectiveScale() or 1
+    local f = PixelUtil and PixelUtil.GetPixelToUIUnitFactor and PixelUtil.GetPixelToUIUnitFactor() or 1
+    return (sc > 0) and (f / sc) or 1
+end
+
+local function ClassRGB()
+    local _, class = UnitClass("player")
+    local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if c then return c.r, c.g, c.b end
+    return 0.2, 0.7, 1
+end
+
+local function BoxButton(b, on)
+    local icon = b.icon or b.Icon
+    local x = b.h3zBoxB
+    local cd = b.cooldown or b.Cooldown
+    if not on then
+        if not (x and b.h3zBoxOn) then return end
+        for _, e in ipairs(x.edges) do e:Hide() end
+        x.slot:Hide()
+        x.accent:Hide()
+        for _, t in ipairs(x.shadow) do t:Hide() end
+        if icon then icon:ClearAllPoints(); icon:SetAllPoints(b) end
+        if cd then cd:ClearAllPoints(); cd:SetAllPoints(b) end
+        for _, t in ipairs(HighlightTextures(b)) do
+            if t.ClearAllPoints then t:ClearAllPoints(); t:SetAllPoints(b) end
+        end
+        local ck = b.GetCheckedTexture and b:GetCheckedTexture()
+        if ck and ck.SetVertexColor then ck:SetVertexColor(1, 1, 1, 1) end
+        if b._h3z0uiNormal and x.normal then b._h3z0uiNormal:Show() end
+        if b._h3z0uiGloss and x.gloss then b._h3z0uiGloss:Show() end
+        if b._h3z0uiBackdrop and x.backdrop then b._h3z0uiBackdrop:Show() end
+        if b._h3z0uiGloss then b._h3z0uiGloss:ClearAllPoints(); b._h3z0uiGloss:SetAllPoints(b) end
+        b.h3zBoxOn = nil
+        b.h3zBoxSig = nil
+        return
+    end
+    if not x then
+        x = { shadow = {}, edges = {} }
+        for i = 1, 4 do x.edges[i] = b:CreateTexture(nil, "OVERLAY", nil, 3) end
+        x.slot = b:CreateTexture(nil, "BACKGROUND", nil, -6)
+        for i, a in ipairs({ 0.32, 0.14, 0.05 }) do
+            local t = b:CreateTexture(nil, "BACKGROUND", nil, -8)
+            t:SetColorTexture(0, 0, 0, a)
+            t.grow = i
+            x.shadow[i] = t
+        end
+        x.accent = b:CreateTexture(nil, "OVERLAY", nil, 4)
+        b.h3zBoxB = x
+    end
+
+    local gs = GetGlobalSettings() or {}
+    local barKey = GetBarKeyFromButton(b)
+    local settings = barKey and GetEffectiveSettings(barKey)
+    local px = PixelOf(b)
+    local w = b:GetWidth() or 36
+    local sig = table.concat({
+        tostring(settings and settings.showBackdrop), tostring(settings and settings.backdropAlpha),
+        tostring(settings and settings.showBorders), tostring(settings and settings.showGloss),
+        tostring(settings and settings.glossAlpha), tostring(px), tostring(w), tostring(gs.boxAccent),
+    }, "|")
+    if b.h3zBoxOn and b.h3zBoxSig == sig then
+        local ok = true
+        if icon then
+            local _, rel, _, ix = icon:GetPoint(1)
+            ok = (rel == b and type(ix) == "number" and math.abs(ix - px) < 0.01)
+        end
+        if ok and cd then
+            local _, rel = cd:GetPoint(1)
+            ok = (rel == icon)
+        end
+        local classicBack = (b._h3z0uiNormal and b._h3z0uiNormal:IsShown()) or (b._h3z0uiBackdrop and b._h3z0uiBackdrop:IsShown())
+        if ok and not classicBack then return end
+    end
+    b.h3zBoxSig = sig
+
+    if not b.h3zBoxOn then
+        x.normal = b._h3z0uiNormal and b._h3z0uiNormal:IsShown()
+        x.gloss = b._h3z0uiGloss and b._h3z0uiGloss:IsShown()
+        x.backdrop = b._h3z0uiBackdrop and b._h3z0uiBackdrop:IsShown()
+    end
+    if b._h3z0uiNormal then b._h3z0uiNormal:Hide() end
+    if b._h3z0uiBackdrop then b._h3z0uiBackdrop:Hide() end
+    b.h3zBoxOn = true
+
+    -- dark slot inside the frame
+    x.slot:ClearAllPoints()
+    x.slot:SetPoint("TOPLEFT", b, "TOPLEFT", px, -px)
+    x.slot:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -px, px)
+    x.slot:SetColorTexture(0.045, 0.047, 0.055, 1)
+    x.slot:SetAlpha(settings and settings.backdropAlpha or 0.85)
+    x.slot:SetShown(not (settings and settings.showBackdrop == false))
+
+    -- thin black frame
+    local e = x.edges
+    for _, t in ipairs(e) do t:SetColorTexture(0, 0, 0, 1); t:ClearAllPoints() end
+    e[1]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0);       e[1]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0);       e[1]:SetHeight(px)
+    e[2]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0); e[2]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0); e[2]:SetHeight(px)
+    e[3]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0);       e[3]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0);   e[3]:SetWidth(px)
+    e[4]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0);     e[4]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0); e[4]:SetWidth(px)
+    local showBorder = not (settings and settings.showBorders == false)
+    for _, t in ipairs(e) do t:SetShown(showBorder) end
+
+    if icon then
+        icon:ClearAllPoints()
+        icon:SetPoint("TOPLEFT", b, "TOPLEFT", px, -px)
+        icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -px, px)
+    end
+
+    local gloss = b._h3z0uiGloss
+    if gloss then
+        if settings and settings.showGloss and icon then
+            gloss:SetVertexColor(1, 1, 1, settings.glossAlpha or 0.6)
+            gloss:ClearAllPoints()
+            gloss:SetAllPoints(icon)
+            gloss:Show()
+        else
+            gloss:Hide()
+        end
+    end
+
+    -- hover / press / checked on the icon; checked in the class colour
+    local r, g, bl = ClassRGB()
+    if icon then
+        for _, t in ipairs(HighlightTextures(b)) do
+            if t.ClearAllPoints then t:ClearAllPoints(); t:SetAllPoints(icon) end
+        end
+    end
+    local ck = b.GetCheckedTexture and b:GetCheckedTexture()
+    if ck and ck.SetVertexColor then ck:SetVertexColor(r, g, bl, 1) end
+
+    -- class colour line along the bottom, fading to the right
+    local a = x.accent
+    if gs.boxAccent ~= false and icon then
+        a:ClearAllPoints()
+        a:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", 0, 0)
+        a:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 0, 0)
+        a:SetHeight(math.max(px, 2 * px))
+        a:SetTexture("Interface\\Buttons\\WHITE8x8")
+        local ok = CreateColor and pcall(a.SetGradient, a, "HORIZONTAL", CreateColor(r, g, bl, 0.95), CreateColor(r, g, bl, 0.25))
+        if not ok then a:SetVertexColor(r, g, bl, 0.85) end
+        a:Show()
+    else
+        a:Hide()
+    end
+
+    -- soft square shadow
+    for _, t in ipairs(x.shadow) do
+        t:ClearAllPoints()
+        t:SetPoint("TOPLEFT", b, "TOPLEFT", -t.grow, t.grow - 1)
+        t:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", t.grow, -t.grow - 1)
+        t:Show()
+    end
+
+    -- cooldown swipe on the icon, one pixel wider all round
+    if cd and icon then
+        cd:ClearAllPoints()
+        cd:SetPoint("TOPLEFT", icon, "TOPLEFT", -px, px)
+        cd:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", px, -px)
+    end
+end
+
 local pendingModern = false
 local function ApplyModernButtons()
     if InCombatLockdown() then
@@ -301,12 +490,19 @@ local function ApplyModernButtons()
         gs.showBackdrop = true
         gs.backdropAlpha = (ws and ws.chatAlpha) or 0.9
     end
-    local on = ModernButtonsOn()
+    local look = ButtonLook()
     ForEachActionButton(function(b)
         if b.IsForbidden and b:IsForbidden() then return end
-        local ok, err = pcall(ModernButton, b, on and true or false)
+        -- take the other looks off first, then put this one on
+        local ok, err = true, nil
+        if look ~= "modern" then ok, err = pcall(ModernButton, b, false) end
+        if ok and look ~= "box" then ok, err = pcall(BoxButton, b, false) end
+        if ok and look == "modern" then ok, err = pcall(ModernButton, b, true) end
+        if ok and look == "box" then ok, err = pcall(BoxButton, b, true) end
         if not ok then ActionBars.modernError = err end
     end)
+    -- Streamer Mode works on every look: put it back over the new one
+    if StreamerOn() then ApplyStreamerMode() end
 end
 _G.H3z0UI_ApplyModernButtons = ApplyModernButtons
 _G.H3z0UI_DebugModernButtons = function()

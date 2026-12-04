@@ -41,6 +41,14 @@ local function DB()
     if s.chatAlpha == nil then s.chatAlpha = s.alpha or 0.9 end
     if s.meterAlpha == nil then s.meterAlpha = s.alpha or 0.9 end
     if s.slotAlpha == nil then s.slotAlpha = 1 end
+    -- damage meter look: "slate" (rounded window, flat bars) or "box" (no window, bars in the class
+    -- colour with a soft gradient over a dark track, like the Modern v3 Box frames)
+    if s.meterStyle == nil then s.meterStyle = "slate" end
+    -- chat look: "slate" (rounded window) or "box" (no window, the selected tab in your class colour)
+    if s.chatStyle == nil then s.chatStyle = "slate" end
+    -- damage meter extras
+    if s.meterHideSelf == nil then s.meterHideSelf = false end      -- your own row floating over the list
+    if s.meterAutoReset == nil then s.meterAutoReset = false end    -- reset when you enter an instance
     if not s.fix1 then          -- 0.24.0: back on once
         s.fix1 = true
         s.enabled = true
@@ -53,6 +61,13 @@ local function DB()
     return s
 end
 WS.GetSettings = DB
+
+local function ClassRGB()
+    local _, class = UnitClass("player")
+    local c = class and (CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS)[class]
+    if c then return c.r, c.g, c.b end
+    return 0.19, 0.82, 1
+end
 
 local function Accent()
     local H = ns.Helpers
@@ -151,7 +166,9 @@ local function SkinChatTab(cf, on, selected)
     if fs then
         if on then
             if selected then
-                local ar, ag, ab = Accent()
+                local st = DB()
+                local ar, ag, ab
+                if st and st.chatStyle == "box" then ar, ag, ab = ClassRGB() else ar, ag, ab = Accent() end
                 fs:SetTextColor(ar, ag, ab, 1)
             else
                 fs:SetTextColor(0.62, 0.66, 0.7, 1)
@@ -229,9 +246,18 @@ local function EditBoxArt(eb, hide)
     if eb.__h3z0uiChatBackdrop then eb.__h3z0uiChatBackdrop:SetAlpha(hide and 0 or 1) end
 end
 
+-- 0.28.8: the new H3z0 UI chat draws its own transparent window, so the rounded
+-- chat panel is not put behind it (the damage meter keeps its window skin)
+local function OwnChatWindow()
+    if not ns.H3z0UI_ChatV2 then return false end
+    local core = ns.Addon or _G.H3z0UI
+    local chat = core and core.db and core.db.profile and core.db.profile.chat
+    return not (chat and chat.enabled == false)
+end
+
 local function EditBoxSkinOn()
     local s = DB()
-    return s and s.enabled and s.chat and true or false
+    return s and s.enabled and s.chat and not OwnChatWindow() and true or false
 end
 
 local ebHooked = {}
@@ -261,7 +287,7 @@ local function HookChatEditGlobals()
 end
 
 local function SkinChat(cf, s)
-    local on = s.enabled and s.chat
+    local on = s.enabled and s.chat and not OwnChatWindow()
     local panel = cf.h3zWSPanel
     if not on then
         if panel then panel:Hide() end
@@ -291,6 +317,8 @@ local function SkinChat(cf, s)
     panel:SetPoint("TOPLEFT", cf, "TOPLEFT", -8, top)
     panel:SetPoint("BOTTOMRIGHT", cf, "BOTTOMRIGHT", 8, -8)
     StylePanel(panel, s, s.chatAlpha)
+    -- Box look: no window behind the chat, just the text
+    if s.chatStyle == "box" then panel:SetFillColor(0, 0, 0, 0); panel:SetBorderColor(0, 0, 0, 0) end
     local px = ns.Round.PixelSize(panel)
     panel.sep:ClearAllPoints()
     panel.sep:SetPoint("TOPLEFT", cf, "TOPLEFT", -2, 2)
@@ -401,14 +429,77 @@ local function FindStatusBar(entry)
     return nil
 end
 
+local function IsSecretV(v) return issecretvalue ~= nil and v ~= nil and issecretvalue(v) or false end
+
+-- the class of the row's player, from the row's own data (nil when it can't be read)
+local function EntryClass(entry)
+    local ok, data = pcall(function() return entry.GetElementData and entry:GetElementData() end)
+    if not ok or type(data) ~= "table" then return nil end
+    local src = data.combatSource or data.source or data
+    local class = src.classFilename or src.classToken or src.class or data.classFilename
+    if type(class) ~= "string" or IsSecretV(class) then return nil end
+    return class
+end
+
+-- Box look: the row's texts in the H3z0 font with an outline (like the Box frames)
+local function BoxTexts(entry, on)
+    if not on or entry.h3zWSFont then return end
+    local font = (ns.Helpers and ns.Helpers.GetGeneralFont and ns.Helpers.GetGeneralFont()) or STANDARD_TEXT_FONT
+    local function Do(f)
+        for _, r in ipairs({ f:GetRegions() }) do
+            if r.IsObjectType and r:IsObjectType("FontString") then
+                local _, size = r:GetFont()
+                pcall(r.SetFont, r, font, size or 12, "OUTLINE")
+                pcall(r.SetShadowOffset, r, 0, 0)
+            end
+        end
+    end
+    Do(entry)
+    for _, c in ipairs({ entry:GetChildren() }) do Do(c) end
+    entry.h3zWSFont = true
+end
+
+-- Box look: a dark track behind each bar and a soft gradient on the bar's own colour
+local function BoxEntry(bar, on, class)
+    local track = bar.h3zWSTrack
+    if on and not track then
+        track = bar:CreateTexture(nil, "BACKGROUND", nil, -7)
+        track:SetTexture(WHITE)
+        track:SetAllPoints(bar)
+        bar.h3zWSTrack = track
+    end
+    if track then
+        track:SetVertexColor(0.04, 0.05, 0.06, 0.72)
+        track:SetShown(on)
+    end
+    local t = bar.GetStatusBarTexture and bar:GetStatusBarTexture()
+    if not (t and t.SetGradient and CreateColor) then return end
+    local ok, r, g, b = pcall(bar.GetStatusBarColor, bar)
+    -- the Box look always shows the player's class colour (the game draws some rows white)
+    local cc = on and class and (CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS)[class]
+    if cc then ok, r, g, b = true, cc.r, cc.g, cc.b end
+    if not ok or type(r) ~= "number" or IsSecretV(r) or IsSecretV(g) or IsSecretV(b) then return end
+    if on then
+        pcall(t.SetGradient, t, "HORIZONTAL", CreateColor(r * 0.6, g * 0.6, b * 0.6, 1), CreateColor(r, g, b, 1))
+        bar.h3zWSGrad = true
+    elseif bar.h3zWSGrad then
+        bar.h3zWSGrad = nil
+        pcall(t.SetVertexColor, t, r, g, b, 1)
+    end
+end
+
 local function SkinEntry(entry)
     local s = DB()
     if not (s and s.enabled and s.damageMeter) then return end
     local bar = FindStatusBar(entry)
     if not bar then return end
     local cur = bar.GetStatusBarTexture and bar:GetStatusBarTexture()
-    if cur and cur.GetTexture and cur:GetTexture() == BAR_TEX then return end
-    pcall(bar.SetStatusBarTexture, bar, BAR_TEX)
+    if not (cur and cur.GetTexture and cur:GetTexture() == BAR_TEX) then
+        pcall(bar.SetStatusBarTexture, bar, BAR_TEX)
+    end
+    local box = s.meterStyle == "box"
+    pcall(BoxEntry, bar, box, box and EntryClass(entry) or nil)
+    pcall(BoxTexts, entry, box)
 end
 
 -- Blizzard's meter list gives out its bars while Blizzard's own code runs. Our code must
@@ -455,6 +546,7 @@ local function SkinMeter(win, s)
     if not on then
         if panel then panel:Hide() end
         if win.h3zWSFaded then FadeBackground(win, false); win.h3zWSFaded = nil end
+        if WS.HeaderFade then WS.HeaderFade(win, false) end
         return
     end
     if not panel then
@@ -473,6 +565,9 @@ local function SkinMeter(win, s)
     panel:SetPoint("TOPLEFT", win, "TOPLEFT", -2, 2)
     panel:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT", 2, -2)
     StylePanel(panel, s, s.meterAlpha)
+    -- Box look: no window behind the bars, just the bars (the background opacity is not used)
+    local box = s.meterStyle == "box"
+    if box then panel:SetFillColor(0, 0, 0, 0); panel:SetBorderColor(0, 0, 0, 0) end
 
     -- header strip + accent line (rounded top corners follow the panel)
     local px = ns.Round.PixelSize(panel)
@@ -494,13 +589,14 @@ local function SkinMeter(win, s)
     panel.line:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -1, -hh)
     panel.line:SetHeight(px)
     panel.line:SetVertexColor(r, g, b, 0.9)
-    panel.header:SetShown(s.header)
+    panel.header:SetShown(s.header and not box)
     panel.line:SetShown(false)       -- no accent line under the header
     panel:Show()
 
     FadeBackground(win, true)
     win.h3zWSFaded = true
     SkinEntries(win)
+    WS.HeaderFade(win, box)
 
     if not win.h3zWSShowHook then
         win.h3zWSShowHook = true
@@ -514,9 +610,92 @@ local function SkinMeter(win, s)
     end
 end
 
+-- your own row that floats over the list when you are not among the rows shown
+local function SelfEntries(win)
+    local out = {}
+    for k, v in pairs(win) do
+        if type(k) == "string" and k:find("LocalPlayer") and type(v) == "table" and v.SetAlpha then
+            out[#out + 1] = v
+        end
+    end
+    return out
+end
+local function ApplyHideSelf(win, s)
+    local hide = s.enabled and s.damageMeter and s.meterHideSelf
+    for _, f in ipairs(SelfEntries(win)) do
+        if hide then
+            f:SetAlpha(0)
+            if not f.h3zWSSelfHook then
+                f.h3zWSSelfHook = true
+                hooksecurefunc(f, "SetAlpha", function(self, a)
+                    local st = DB()
+                    if st and st.enabled and st.damageMeter and st.meterHideSelf and a ~= 0 then self:SetAlpha(0) end
+                end)
+            end
+        elseif f:GetAlpha() == 0 then
+            f:SetAlpha(1)
+        end
+    end
+end
+
+-- the game's own "reset when entering a new instance" setting, for every character
+local function ApplyAutoReset(s)
+    if InCombatLockdown() then return end
+    local get = (C_CVar and C_CVar.GetCVar) or GetCVar
+    local set = (C_CVar and C_CVar.SetCVar) or SetCVar
+    if not (get and set) then return end
+    local ok, cur = pcall(get, "damageMeterResetOnNewInstance")
+    if not ok or cur == nil then return end        -- this game has no such setting
+    local want = s.meterAutoReset and "1" or "0"
+    if s.meterAutoResetSet or s.meterAutoReset then
+        s.meterAutoResetSet = true
+        if cur ~= want then pcall(set, "damageMeterResetOnNewInstance", want) end
+    end
+end
+
+-- Box look: the meter's title row (mode, buttons) fades out and comes back while the mouse is
+-- over the meter; everything except the list of rows counts as the title row
+local fadeWatch
+local fadeWins = {}
+function WS.HeaderFade(win, on)
+    local list = FindList(win)
+    local parts = {}
+    for _, c in ipairs({ win:GetChildren() }) do
+        if c ~= list and not c.h3zWSOwn and not (list and c == list:GetParent() and c ~= win) then
+            if not (c.SetScrollPercentage) then parts[#parts + 1] = c end
+        end
+    end
+    fadeWins[win] = on and parts or nil
+    if not on then
+        for _, c in ipairs(parts) do if c.h3zWSHdr then c:SetAlpha(1); c.h3zWSHdr = nil end end
+        return
+    end
+    if not fadeWatch then
+        fadeWatch = CreateFrame("Frame")
+        local acc = 0
+        fadeWatch:SetScript("OnUpdate", function(_, e)
+            acc = acc + e
+            if acc < 0.15 then return end
+            acc = 0
+            for w, ps in pairs(fadeWins) do
+                local show = w:IsMouseOver(8, -8, -8, 8)
+                local a = show and 1 or 0
+                for _, c in ipairs(ps) do
+                    if c:GetAlpha() ~= a then c:SetAlpha(a); c.h3zWSHdr = true end
+                end
+            end
+        end)
+    end
+end
+
 function WS.ApplyDamageMeter()
     local s = DB()
     if not s then return end
+    pcall(ApplyAutoReset, s)
+    for i = 1, MAX_METERS do
+        local win = _G["DamageMeterSessionWindow" .. i]
+        if win and not (win.IsForbidden and win:IsForbidden()) then pcall(ApplyHideSelf, win, s) end
+    end
     for i = 1, MAX_METERS do
         local win = _G["DamageMeterSessionWindow" .. i]
         if win and not (win.IsForbidden and win:IsForbidden()) then pcall(SkinMeter, win, s) end
@@ -531,12 +710,16 @@ function WS.UpdateAlpha()
     if not fill then return end
     for _, cf in ipairs(ChatFrames()) do
         local p = cf.h3zWSPanel
-        if p and p.SetFillColor then p:SetFillColor(fill[1], fill[2], fill[3], s.chatAlpha or 0.9) end
+        if p and p.SetFillColor then
+            p:SetFillColor(fill[1], fill[2], fill[3], (s.chatStyle == "box") and 0 or (s.chatAlpha or 0.9))
+        end
     end
     for i = 1, MAX_METERS do
         local win = _G["DamageMeterSessionWindow" .. i]
         local p = win and win.h3zWSPanel
-        if p and p.SetFillColor then p:SetFillColor(fill[1], fill[2], fill[3], s.meterAlpha or 0.9) end
+        if p and p.SetFillColor then
+            p:SetFillColor(fill[1], fill[2], fill[3], (s.meterStyle == "box") and 0 or (s.meterAlpha or 0.9))
+        end
     end
 end
 _G.H3z0UI_WindowSkinsAlpha = WS.UpdateAlpha

@@ -138,7 +138,7 @@ ns.Popups["H3Z0UI_COMPACT_RELOAD"] = {
     text = "%s\n\nReload the UI now so the action bars update cleanly?",
     button1 = RELOADUI or "Reload UI",
     button2 = LATER or "Later",
-    OnAccept = function() ReloadUI() end,
+    OnAccept = function() H3z0UI_ReloadUI() end,
     timeout = 0, whileDead = true, hideOnEscape = true, preferredIndex = 3,
 }
 

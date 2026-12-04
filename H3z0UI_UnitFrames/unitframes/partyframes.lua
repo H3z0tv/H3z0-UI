@@ -44,6 +44,18 @@ end
 -- "614K | 100%" in the bar, nameplate colours, the player frame's bar texture and background
 local function IsV2(s) return s and s.style == "v2" end
 
+-- Modern v3 "Box" party frames: no portrait, the bar in the class colour with a soft gradient,
+-- role icon and two-colour name above it, a big health number at its end, class icon and level
+-- inside, a short power line in the middle. Used with the Modern v3 version (and its party style).
+local function IsBox(s)
+    if not s then return false end
+    if s.style == "box" then return true end
+    if s.style == "v2" then return false end
+    local FS = ns.FrameStyle
+    local fs = FS and FS.GetSettings and FS.GetSettings()
+    return fs and fs.enabled and fs.style == "roundv3" and true or false
+end
+
 local function NPColor(unit)
     local NP = ns.H3zPlates
     if NP and NP.ColorFor then
@@ -82,6 +94,11 @@ local function UpdateName(f)
     local s = GetSettings(); if not s then return end
     local unit = f.displayUnit
     local name = UnitName(unit)
+    if IsBox(s) and ns.BoxStyle then
+        local r, g, b = ns.BoxStyle.UnitColor(unit)
+        pcall(ns.BoxStyle.SetTwoTone, f.name, name, r, g, b, true)
+        return
+    end
     f.name:SetText(name or "")
     if IsV2(s) then
         f.name:SetTextColor(1, 1, 1)          -- white like the Player frame name
@@ -94,6 +111,13 @@ end
 
 local function UpdateLevel(f)
     local s = GetSettings(); if not s then return end
+    if IsBox(s) and f.box then
+        f.levelBox:Hide()
+        local BX = ns.BoxStyle
+        f.box.lvl:SetText((s.boxLevel ~= false) and BX.LevelText(f.displayUnit) or "")
+        BX.SetClassIcon(f.box.icon, f.displayUnit)
+        return
+    end
     if not s.showLevel then f.levelBox:Hide() return end
     local lvl = UnitLevel(f.displayUnit)
     local txt = (lvl and lvl > 0) and tostring(lvl) or "??"
@@ -149,6 +173,33 @@ local function UpdateHealth(f)
     local unit = f.displayUnit
     local bar = f.health
 
+    local box = IsBox(s) and f.box
+    if box then
+        local BX = ns.BoxStyle
+        local r, g, b = BX.UnitColor(unit)
+        bar:SetStatusBarColor(r, g, b)
+        BX.Gradient(bar, r, g, b, false)
+        if not UnitIsConnected(unit) then
+            bar:SetMinMaxValues(0, 1); bar:SetValue(0)
+            box.pct:SetText(""); f.healthText:SetText("OFFLINE")
+            return
+        end
+        if UnitIsDeadOrGhost(unit) then
+            bar:SetMinMaxValues(0, 1); bar:SetValue(0)
+            box.pct:SetText(""); f.healthText:SetText("DEAD")
+            return
+        end
+        f.healthText:SetText("")
+        local okMax, maxHP = pcall(UnitHealthMax, unit)
+        local okCur, curHP = pcall(UnitHealth, unit)
+        if okMax and okCur then
+            bar:SetMinMaxValues(0, maxHP)
+            if ns.H3z0Motion then ns.H3z0Motion.SetBarValue(bar, curHP) else bar:SetValue(curHP) end
+        end
+        BX.SetHealthPercent(box.pct, unit)
+        return
+    end
+
     local npr, npg, npb
     if IsV2(s) then npr, npg, npb = NPColor(unit) end
     if npr then
@@ -175,7 +226,7 @@ local function UpdateHealth(f)
     local okCur, curHP = pcall(UnitHealth, unit)
     if okMax and okCur then
         bar:SetMinMaxValues(0, maxHP)
-        bar:SetValue(curHP)
+        if ns.H3z0Motion then ns.H3z0Motion.SetBarValue(bar, curHP) else bar:SetValue(curHP) end
         local hpTxt = Abbrev(curHP)
         local done = false
         if IsV2(s) and UnitHealthPercent then
@@ -205,6 +256,7 @@ local function UpdatePower(f)
         bar:SetValue(curP)
     end
     bar:Show()
+    if IsBox(s) and f.box then ns.BoxStyle.SetPowerValue(f.box.powText, unit) end
 end
 
 local function CreateAuraIcon(f, index)
@@ -729,6 +781,7 @@ local function ApplyPartyStyle(f, s, P, BW, gap)
     SetMask(f.powerBG, pm, true)
 end
 
+local StyleBox
 local function StyleMember(f)
     local s = GetSettings(); if not s then return end
     local P = s.portraitSize or 46
@@ -825,6 +878,94 @@ local function StyleMember(f)
     for _, ic in ipairs(f.auraIcons) do ic:SetSize(size, size) end
 
     ApplyPartyStyle(f, s, P, BW, gap)
+    if IsBox(s) then
+        StyleBox(f, s)
+    elseif f.box then
+        f.box.layer:Hide()
+        f.ring:Show(); f.portrait:Show()
+    end
+end
+
+-- the Box party member: name row above a bar, everything else inside the bar
+function StyleBox(f, s)
+    local BX = ns.BoxStyle
+    if not BX then return end
+    local W = s.boxWidth or 190
+    local H = s.boxHeight or 26
+    local font = BX.Font()
+    local nameSize = (s.nameFontSize and s.nameFontSize > 0) and s.nameFontSize or ((s.fontSize or 10) + 3)
+    local small = math.max(8, (s.fontSize or 10) - 1)
+    if not f.box then
+        local x = {}
+        x.layer = CreateFrame("Frame", nil, f)
+        x.layer:SetAllPoints(f)
+        x.layer:EnableMouse(false)
+        x.pct = BX.Text(x.layer, 22, "RIGHT")
+        x.lvl = BX.Text(x.layer, small, "LEFT")
+        x.powText = BX.Text(x.layer, small, "CENTER")
+        x.icon = x.layer:CreateTexture(nil, "ARTWORK")
+        f.box = x
+    end
+    local x = f.box
+    x.layer:SetFrameLevel(f:GetFrameLevel() + 8)
+    x.layer:Show()
+    -- no portrait, ring or level box
+    f.ring:Hide(); f.portrait:Hide(); f.levelBox:Hide()
+    if f.v2Disc then f.v2Disc:Hide() end
+    if f.v2Glow then for _, t in ipairs(f.v2Glow) do t:Hide() end end
+    if f.v2Border then f.v2Border:Hide() end
+
+    local nameRow = nameSize + 6
+    f:SetSize(W, H + nameRow)
+    f.health:ClearAllPoints()
+    f.health:SetSize(W, H)
+    f.health:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 0, 0)
+    f.health:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+    f.healthBG:SetColorTexture(0.06, 0.07, 0.08, 0.85)
+    -- the frame's own health text only says OFFLINE / DEAD here
+    f.healthText:ClearAllPoints()
+    f.healthText:SetPoint("CENTER", f.health, "CENTER", 0, 0)
+    f.healthText:SetFont(font, small + 1, "OUTLINE")
+
+    f.role:SetSize(nameSize, nameSize)
+    f.role:ClearAllPoints()
+    f.role:SetPoint("BOTTOMLEFT", f.health, "TOPLEFT", 0, 3)
+    f.name:SetFont(font, nameSize, "OUTLINE")
+    f.name:ClearAllPoints()
+    f.name:SetPoint("BOTTOMLEFT", f.health, "TOPLEFT", (s.showRole ~= false) and (nameSize + 3) or 1, 2)
+    f.name:SetWidth(W * 0.62)
+    f.leader:ClearAllPoints()
+    f.leader:SetPoint("BOTTOMLEFT", f.role, "TOPLEFT", -1, -3)
+
+    x.pct:SetFont(font, math.max(14, math.floor(H * 0.95)), "OUTLINE")
+    x.pct:ClearAllPoints()
+    x.pct:SetPoint("BOTTOMRIGHT", f.health, "RIGHT", -4, -2)
+    local iconSize = tonumber(s.boxIconSize) or 0
+    if iconSize <= 0 then iconSize = math.max(12, math.floor(H - 4)) end
+    x.icon:SetSize(iconSize, iconSize)
+    x.icon:ClearAllPoints()
+    x.icon:SetPoint("LEFT", f.health, "LEFT", 2, 0)
+    x.lvl:SetFont(font, small, "OUTLINE")
+    x.lvl:ClearAllPoints()
+    -- just under the bar, centred below the class icon
+    x.lvl:SetPoint("TOP", x.icon, "BOTTOM", 0, (iconSize - H) / 2 - 2)
+    x.lvl:SetJustifyH("CENTER")
+    -- the power line: short, in the middle at the bottom of the bar, its number above it
+    f.power:ClearAllPoints()
+    f.power:SetSize(math.max(30, math.floor(W * 0.28)), 2)
+    f.power:SetPoint("BOTTOM", f.health, "BOTTOM", 0, 2)
+    f.power:SetStatusBarTexture("Interface\\Buttons\\WHITE8x8")
+    f.power:SetFrameLevel(f.health:GetFrameLevel() + 2)
+    f.powerBG:SetColorTexture(0, 0, 0, 0.65)
+    x.powText:SetFont(font, small, "OUTLINE")
+    x.powText:ClearAllPoints()
+    x.powText:SetPoint("BOTTOM", f.power, "TOP", 0, 0)
+    x.powText:SetShown(s.showPower ~= false)
+    if f.ready then
+        f.ready:ClearAllPoints()
+        f.ready:SetPoint("CENTER", f.health, "CENTER", 0, 0)
+        f.ready:SetSize(H, H)
+    end
 end
 
 ---------------------------------------------------------------------------

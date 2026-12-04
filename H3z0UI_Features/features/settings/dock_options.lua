@@ -51,6 +51,7 @@ local function Build(tabContent)
     Place(GUI:CreateFormCheckbox(tabContent, "Show the Top Dock", "enabled", d, Refresh))
     Info("The Top Dock and the Dock Bar are either-or: turning one on turns the other off. Turning the Top Dock off brings the Dock Bar back.", 34)
     Check("Hide Blizzard Micro Menu", "hideBlizzardMenus")
+    Check("Hide the Bag Bar (corner)", "hideBagBar")
     Info("The dock's icons replace the game's micro menu. Turning the dock off brings it back.", 22)
     Check("Hide in Combat", "hideInCombat")
 

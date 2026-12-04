@@ -508,6 +508,82 @@ local function RequestPreviewAutoHeight()
     end
 end
 
+-- The preview wears the same Button Look as the real buttons (Classic / Modern / Box)
+local function ApplyPreviewLook(pb, look, showBackdrop, backdropAlpha, showBorders)
+    local b, icon = pb.frame, pb.icon
+    pb.look = look
+    if not pb.edges then return end
+    local px = 1
+    if b.GetEffectiveScale and PixelUtil and PixelUtil.GetPixelToUIUnitFactor then
+        local sc = b:GetEffectiveScale()
+        if sc and sc > 0 then px = PixelUtil.GetPixelToUIUnitFactor() / sc end
+    end
+    if look == "classic" then
+        for _, e in ipairs(pb.edges) do e:Hide() end
+        for _, t in ipairs(pb.shadow) do t:Hide() end
+        pb.accent:Hide()
+        icon:ClearAllPoints(); icon:SetAllPoints(b)
+        pb.backdrop:SetColorTexture(0, 0, 0, 1)
+        pb.backdrop:ClearAllPoints(); pb.backdrop:SetAllPoints(b)
+        pb.cooldown:ClearAllPoints(); pb.cooldown:SetAllPoints(b)
+        pb.press:ClearAllPoints(); pb.press:SetAllPoints(b)
+        return
+    end
+    pb.normal:Hide()
+    icon:ClearAllPoints()
+    icon:SetPoint("TOPLEFT", b, "TOPLEFT", px, -px)
+    icon:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -px, px)
+    pb.press:ClearAllPoints(); pb.press:SetAllPoints(icon)
+    pb.backdrop:ClearAllPoints()
+    pb.backdrop:SetPoint("TOPLEFT", b, "TOPLEFT", px, -px)
+    pb.backdrop:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", -px, px)
+    local e = pb.edges
+    if look == "box" then
+        for _, t in ipairs(e) do t:SetColorTexture(0, 0, 0, 1) end
+        pb.backdrop:SetColorTexture(0.045, 0.047, 0.055, 1)
+    else
+        local Round = ns.Round
+        local sb = Round and Round.SLATE_BORDER or { 0.2, 0.22, 0.26 }
+        local sf = Round and (Round.SLATE_FILL_FIXED or Round.SLATE_FILL) or { 0.06, 0.07, 0.09 }
+        for _, t in ipairs(e) do t:SetColorTexture(sb[1], sb[2], sb[3], 1) end
+        pb.backdrop:SetColorTexture(sf[1], sf[2], sf[3], 1)
+    end
+    pb.backdrop:SetAlpha(look == "box" and (backdropAlpha or 0.85) or 0.9)
+    pb.backdrop:SetShown(showBackdrop ~= false)
+    for _, t in ipairs(e) do t:ClearAllPoints() end
+    e[1]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0);       e[1]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0);       e[1]:SetHeight(px)
+    e[2]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0); e[2]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0); e[2]:SetHeight(px)
+    e[3]:SetPoint("TOPLEFT", b, "TOPLEFT", 0, 0);       e[3]:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 0, 0);   e[3]:SetWidth(px)
+    e[4]:SetPoint("TOPRIGHT", b, "TOPRIGHT", 0, 0);     e[4]:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", 0, 0); e[4]:SetWidth(px)
+    for _, t in ipairs(e) do t:SetShown(showBorders ~= false) end
+    for _, t in ipairs(pb.shadow) do t:Show() end
+    -- Box: class colour line along the bottom; the swipe fitted to the icon, one pixel wider
+    local ctx = ResolveContext()
+    local g = ctx and ctx.global
+    if look == "box" and icon:GetTexture() and not (g and g.boxAccent == false) then
+        local _, class = UnitClass("player")
+        local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+        local r, gg, bb = c and c.r or 0.2, c and c.g or 0.7, c and c.b or 1
+        local a = pb.accent
+        a:ClearAllPoints()
+        a:SetPoint("BOTTOMLEFT", icon, "BOTTOMLEFT", 0, 0)
+        a:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 0, 0)
+        a:SetHeight(2 * px)
+        local ok = CreateColor and pcall(a.SetGradient, a, "HORIZONTAL", CreateColor(r, gg, bb, 0.95), CreateColor(r, gg, bb, 0.25))
+        if not ok then a:SetVertexColor(r, gg, bb, 0.85) end
+        a:Show()
+    else
+        pb.accent:Hide()
+    end
+    pb.cooldown:ClearAllPoints()
+    if look == "box" then
+        pb.cooldown:SetPoint("TOPLEFT", icon, "TOPLEFT", -px, px)
+        pb.cooldown:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", px, -px)
+    else
+        pb.cooldown:SetAllPoints(icon)
+    end
+end
+
 local function InitButtonState(pb)
     state.buttonState[pb.frame] = {
         phaseIdx     = 1,
@@ -568,6 +644,7 @@ end
 
 local function ApplyPhase(pb, bs, phaseName, phaseT)
     if not pb.cooldown or not pb.icon then return end
+    if pb.press and phaseName ~= "push_flash" then pb.press:Hide() end
 
     if phaseName == "idle" then
         pb.cooldown:Clear()
@@ -588,6 +665,14 @@ local function ApplyPhase(pb, bs, phaseName, phaseT)
         pb.cooldown:Hide()
         pb.icon:SetDesaturated(false)
         if bs.tintActive then return end
+        -- Streamer Mode hides presses on the real buttons: the preview shows none either
+        local gctx = ResolveContext()
+        local streamer = gctx and gctx.global and gctx.global.streamerMode
+        if streamer then return end
+        if pb.look and pb.look ~= "classic" and pb.press then
+            pb.press:SetShown(phaseT < 0.15 * 0.5)
+            return
+        end
         if pb.normal then
             local PHASE_DUR = 0.15
             if phaseT < PHASE_DUR * 0.5 then
@@ -712,7 +797,34 @@ function ActionBarsPreviewDriver.Build(host, options)
             cooldown:EnableMouse(false)
             cooldown:Hide()
 
+            -- extra pieces for the Modern and Box button looks
+            local edges = {}
+            for k = 1, 4 do
+                edges[k] = b:CreateTexture(nil, "OVERLAY", nil, 3)
+                edges[k]:Hide()
+            end
+            local accent = b:CreateTexture(nil, "OVERLAY", nil, 4)
+            accent:SetTexture("Interface\\Buttons\\WHITE8x8")
+            accent:Hide()
+            local press = b:CreateTexture(nil, "OVERLAY", nil, 5)
+            press:SetColorTexture(1, 1, 1, 0.25)
+            press:Hide()
+            local shadow = {}
+            for k, a in ipairs({ 0.32, 0.14, 0.05 }) do
+                local t = b:CreateTexture(nil, "BACKGROUND", nil, -8)
+                t:SetColorTexture(0, 0, 0, a)
+                t:SetPoint("TOPLEFT", b, "TOPLEFT", -k, k - 1)
+                t:SetPoint("BOTTOMRIGHT", b, "BOTTOMRIGHT", k, -k - 1)
+                t:Hide()
+                shadow[k] = t
+            end
+            backdrop:SetDrawLayer("BACKGROUND", -6)
+
             state.previewButtons[i] = {
+                edges    = edges,
+                accent   = accent,
+                press    = press,
+                shadow   = shadow,
                 frame    = b,
                 icon     = icon,
                 backdrop = backdrop,
@@ -822,6 +934,7 @@ function ActionBarsPreviewDriver.Refresh()
     local usabColor = settings.usabilityColor or { 0.4, 0.4, 0.4, 1 }
     local manaColor = settings.manaColor or { 0.5, 0.5, 1.0, 1 }
     local fontPath, outline = GetPreviewFontSettings()
+    local look = (_G.H3z0UI_ActionButtonLook and _G.H3z0UI_ActionButtonLook()) or "classic"
 
     for i = 1, visibleCount do
         local slotInfo = previewSlots[i]
@@ -921,6 +1034,7 @@ function ActionBarsPreviewDriver.Refresh()
                     pb.gloss:Hide()
                     pb.icon:SetTexCoord(0, 1, 0, 1)
                 end
+                ApplyPreviewLook(pb, skinEnabled and look or "classic", showBackdrop, backdropAlpha, showBorders)
 
                 local bindingText = slotInfo.binding
                 if settings.hideEmptyKeybinds and not tex then

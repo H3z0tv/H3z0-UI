@@ -1,0 +1,9 @@
+Modern bags (this folder)
+
+The bag windows in bags\ and their UI kit in lib\ (and the textures in Media\Textures) are adapted from
+the Stormcall addon suite for WoW Forever, released under the GNU General Public License v3.0, and are
+used here under the same licence. Changes for H3z0 UI: a small core (core.lua, gate.lua, bridge.lua) that
+runs them inside H3z0 UI's settings and profiles, the original settings page replaced by H3z0 UI's Bags
+page, names and texts adjusted, and the parts of the original suite they don't need left out.
+
+Fonts: Barlow and Marcellus from H3z0 UI's own assets (SIL Open Font License 1.1).

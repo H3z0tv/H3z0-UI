@@ -1,0 +1,17 @@
+## Interface: 16001
+## Title: |cFF30D1FFH3z0 UI|r Quest Data
+## Notes: Where every quest of WoW: Forever is given, done and handed in, so Pathfinder's arrow can point at any quest you pick. WoW: Forever only. Loaded when Pathfinder needs it.
+## Author: H3z0
+## Version: 0.30.0
+## X-Build: 54
+## LoadOnDemand: 1
+## Dependencies: H3z0UI_Tools
+## Category: H3z0 UI
+## Group: H3z0UI
+## X-License: GPL-3.0
+
+QuestDB.lua
+Quests.lua
+Npcs.lua
+Objects.lua
+Items.lua

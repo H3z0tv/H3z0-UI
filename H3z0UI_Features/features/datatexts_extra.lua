@@ -800,9 +800,18 @@ local function RequestMenuData()
     if C_WeeklyRewards and C_WeeklyRewards.OnUIInteract then pcall(C_WeeklyRewards.OnUIInteract) end
 end
 
+-- The Top Dock's own bag button (the bag bar in the corner goes away with the dock). Not part of
+-- the Bottom Bar's menu row, which keeps the bag bar's own place.
+local BAGS_DEF = { name = "Bags", custom = "bags", letter = "B", anyButton = true,
+    click = function()
+        if ToggleAllBags then ToggleAllBags()
+        elseif ToggleBackpack then ToggleBackpack() end
+    end }
+
 -- shared with the Top Dock (dock.lua): the same icons, buttons and numbers
 ns.H3zMenu = {
     MICRO = MICRO,
+    BAGS = BAGS_DEF,
     CreateButton = BuildMenuButton,
     UpdateCounts = UpdateMenuCounts,
     COUNT_EVENTS = MENU_COUNT_EVENTS,

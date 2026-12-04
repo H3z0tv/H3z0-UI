@@ -12,6 +12,9 @@
 --   * the rest of the UI can fade out while you talk
 --   * a short setup the first time, every option on the Lorekeeper page
 --     (Interface tab)
+-- Style "Chronicle": the same talks in a wide dark box at the bottom of the
+-- screen with the NPC's portrait on the left (a cinematic look). Everything
+-- else (typewriter, keys, rewards, camera, controller) works as on the scroll.
 -- Turning Lorekeeper on or off takes effect after a reload (Blizzard's windows
 -- are switched off at login).
 ---------------------------------------------------------------------------
@@ -39,6 +42,7 @@ local DEFAULTS = {
     inputDevice = "auto",
     markSellPrice = true, markUpgrade = true, markBestWeapon = true, simpleCurrency = false,
     hideNames = false, cameraFocus = true, waitingLast = true,
+    chrWidth = 1000, chrMinHeight = 230, chrBottom = 70, chrAlpha = 0.92, chrPortrait = true,
 }
 
 local function DB()
@@ -67,6 +71,7 @@ end
 
 local function On() return Get("enabled") ~= false and Get("style") ~= "window" end
 local function WindowStyle() return Get("style") == "window" end
+local function Chronicle() return Get("style") == "chronicle" end
 local function WindowModule() return ns.H3z0LorekeeperWindow end
 
 -- the parchment art (H3z0 UI's own)
@@ -75,6 +80,9 @@ local ART = "Interface\\AddOns\\H3z0UI\\assets\\lorekeeper\\"
 local INK = { 0.20, 0.12, 0.05 }
 local INK_TITLE = { 0.42, 0.13, 0.05 }
 local INK_SOFT = { 0.33, 0.22, 0.11 }
+-- text colours on the dark Chronicle box
+local CINE_INK = { 0.93, 0.91, 0.86 }
+local CINE_TITLE = { 1.0, 0.82, 0.30 }
 
 local function Font()
     return (Helpers and Helpers.GetGeneralFont and Helpers.GetGeneralFont()) or STANDARD_TEXT_FONT
@@ -197,7 +205,7 @@ local function FocusIn(zoom)
     focus.fromPitch, focus.fromShoulder = focus.pitch, focus.shoulder
     focus.toPitch = 1
     -- the further the camera is from you, the more it has to slide to the side
-    focus.toShoulder = math.max(0.4, (zoom or 5) * 0.33)
+    focus.toShoulder = Chronicle() and 0 or math.max(0.4, (zoom or 5) * 0.33)
     focus.mode, focus.t, focus.dur = "in", 0, 1.0
     focusFrame:Show()
 end
@@ -597,15 +605,33 @@ local function ActionButton(parent)
     return b
 end
 
--- Which controller the hints are written for. Automatic: a game controller is on and
--- ConsolePort is not doing the controlling (it has its own buttons) -> Xbox letters,
--- otherwise keyboard keys. Confirm / cancel are the bottom and right face buttons.
+-- Which controller the hints are written for. Automatic follows what you used last:
+-- a controller button (or the game saying the controller became the active device)
+-- -> controller letters and no number badges; a key press or moving the mouse ->
+-- keys (Space, Esc, 1-9). Before anything was used, a game controller that is on
+-- (and not run by ConsolePort) counts as the controller. Confirm / cancel are the
+-- bottom and right face buttons.
+local lastInput
+local function SetInput(kind)
+    if lastInput == kind then return end
+    lastInput = kind
+    if panel and panel:IsShown() and Get("inputDevice") ~= "kbm" and Render then pcall(Render, false) end
+end
+Lorekeeper.SetInput = SetInput
+local inputEv = CreateFrame("Frame")
+inputEv:RegisterEvent("GAME_PAD_ACTIVE_CHANGED")
+inputEv:SetScript("OnEvent", function(_, _, active)
+    if IsSecret(active) then return end
+    SetInput(active and "pad" or "kbm")
+end)
 local DEVICE_LABELS = {
     xbox = { "A", "B" }, playstation = { "Cross", "Circle" }, switch = { "B", "A" },
 }
 local function Device()
     local d = Get("inputDevice")
     if d == "auto" or d == nil then
+        if lastInput == "pad" then return "xbox" end
+        if lastInput == "kbm" then return "kbm" end
         local pad = _G.C_GamePad and _G.C_GamePad.IsEnabled and _G.C_GamePad.IsEnabled()
         if pad and not (type(_G.ConsolePort) == "table") then return "xbox" end
         return "kbm"
@@ -717,7 +743,10 @@ local function Ease(t) return 1 - (1 - t) * (1 - t) * (1 - t) end
 local function Anchor()
     if not panel then return end
     panel:ClearAllPoints()
-    if fx.unroll and fx.finalH then
+    if Chronicle() then
+        -- the box rises from the bottom of the screen
+        panel:SetPoint("BOTTOM", UIParent, "BOTTOM", 0, (tonumber(Get("chrBottom")) or 70) - fx.slide)
+    elseif fx.unroll and fx.finalH then
         -- unrolling: the scroll grows from its middle, up and down
         panel:SetPoint("CENTER", Holder(), "TOPRIGHT", fx.slide - panel:GetWidth() / 2, -fx.finalH / 2)
     else
@@ -804,7 +833,7 @@ local function FadeIn()
         return
     end
     local fresh = not f:IsShown()
-    if fresh then
+    if fresh and not Chronicle() then
         -- the scroll opens from its middle: the rolls move apart, the sheet grows between them
         fx.finalH = f:GetHeight()
         fx.unroll = 0
@@ -883,6 +912,40 @@ local function Build()
     f.sheet:SetPoint("TOPLEFT", f.rollTop, "BOTTOMLEFT", 0, 3)
     f.sheet:SetPoint("BOTTOMRIGHT", f.rollBottom, "TOPRIGHT", 0, -3)
 
+    -- Chronicle: a dark box, a thin accent line on top and the NPC portrait
+    f.cbg = f:CreateTexture(nil, "BACKGROUND", nil, 1)
+    f.cbg:SetAllPoints()
+    f.cbg:SetColorTexture(0.03, 0.035, 0.05, 0.92)
+    f.cbg:Hide()
+    f.cline = f:CreateTexture(nil, "BACKGROUND", nil, 2)
+    f.cline:SetPoint("TOPLEFT", 0, 0)
+    f.cline:SetPoint("TOPRIGHT", 0, 0)
+    f.cline:SetHeight(2)
+    f.cline:Hide()
+    f.cline2 = f:CreateTexture(nil, "BACKGROUND", nil, 2)
+    f.cline2:SetPoint("BOTTOMLEFT", 0, 0)
+    f.cline2:SetPoint("BOTTOMRIGHT", 0, 0)
+    f.cline2:SetHeight(1)
+    f.cline2:Hide()
+    f.portrait = CreateFrame("Frame", nil, f)
+    f.portrait:SetSize(170, 200)
+    f.portrait:SetPoint("TOPLEFT", 30, 46)
+    f.portrait.bg = f.portrait:CreateTexture(nil, "BACKGROUND")
+    f.portrait.bg:SetAllPoints()
+    f.portrait.bg:SetColorTexture(0.05, 0.06, 0.09, 1)
+    f.portrait.edges = {}
+    for _, e in ipairs({ { "TOPLEFT", "TOPRIGHT", nil, 2 }, { "BOTTOMLEFT", "BOTTOMRIGHT", nil, 2 },
+                         { "TOPLEFT", "BOTTOMLEFT", 2, nil }, { "TOPRIGHT", "BOTTOMRIGHT", 2, nil } }) do
+        local tx = f.portrait:CreateTexture(nil, "BORDER")
+        tx:SetPoint(e[1]); tx:SetPoint(e[2])
+        if e[3] then tx:SetWidth(e[3]) else tx:SetHeight(e[4]) end
+        f.portrait.edges[#f.portrait.edges + 1] = tx
+    end
+    f.model = CreateFrame("PlayerModel", nil, f.portrait)
+    f.model:SetPoint("TOPLEFT", 3, -3)
+    f.model:SetPoint("BOTTOMRIGHT", -3, 3)
+    f.portrait:Hide()
+
     f.content = CreateFrame("Frame", nil, f)
     f.content:SetPoint("TOPLEFT", 52, -100)
     f.content:SetPoint("BOTTOMRIGHT", -52, 150)
@@ -915,17 +978,35 @@ local function Build()
 
     -- click the text: finish typing / next page
     f.clicker = CreateFrame("Button", nil, f)
-    f.clicker:SetPoint("TOPLEFT", f.body, "TOPLEFT")
+    f.clicker:SetPoint("TOPLEFT", f.content, "TOPLEFT")
     f.clicker:SetPoint("BOTTOMRIGHT", f.body, "BOTTOMRIGHT")
     f.clicker:SetScript("OnClick", function() Lorekeeper.Advance() end)
 
+    -- moving the mouse means the mouse and keyboard are in use again
+    local mx, my, mt = 0, 0, 0
+    f:SetScript("OnUpdate", function(self, elapsed)
+        mt = mt + elapsed
+        if mt < 0.1 then return end
+        mt = 0
+        local x, y = GetCursorPosition()
+        if not (x and y) or IsSecret(x) or IsSecret(y) then return end
+        if math.abs(x - mx) + math.abs(y - my) > 6 then
+            if mx ~= 0 or my ~= 0 then SetInput("kbm") end
+            mx, my = x, y
+        end
+    end)
     f:SetScript("OnKeyDown", function(self, key)
+        if type(key) == "string" and not IsSecret(key) then
+            if key:find("^PAD") then SetInput("pad")
+            elseif not key:find("SHIFT") and not key:find("CTRL") and not key:find("ALT") then SetInput("kbm") end
+        end
         local handled = Lorekeeper.OnKey(key)
         if not handled and type(key) == "string" and key:find("^PAD") then handled = Lorekeeper.OnPad(key) end
         if not InCombatLockdown() then self:SetPropagateKeyboardInput(not handled) end
     end)
     if f.EnableGamePadButton then
         f:SetScript("OnGamePadButtonDown", function(self, button)
+            SetInput("pad")
             local handled = Lorekeeper.OnPad(button)
             if not InCombatLockdown() then self:SetPropagateKeyboardInput(not handled) end
         end)
@@ -956,43 +1037,102 @@ local function Build()
     return f
 end
 
+-- the NPC's portrait is shown on the Chronicle box when there is an NPC to show
+local function PortraitWanted()
+    if not Chronicle() or Get("chrPortrait") == false then return false end
+    if state.mode == "test" then return true end
+    local ok, has = pcall(function() return UnitExists("npc") and not UnitIsUnit("npc", "player") end)
+    return ok and has == true
+end
+
+local function UpdatePortrait()
+    local f = panel
+    if not (f and f.model) then return end
+    if not PortraitWanted() then f.portrait:Hide() return end
+    f.portrait:Show()
+    pcall(function()
+        f.model:ClearModel()
+        f.model:SetUnit(state.mode == "test" and "player" or "npc")
+        if f.model.SetPortraitZoom then f.model:SetPortraitZoom(0.9) end
+    end)
+end
+
 local function ApplyLook()
     local f = Build()
+    local chr = Chronicle()
     local alpha = math.max(0.3, math.min(1, tonumber(Get("bgAlpha")) or 1))
-    f.sheet:SetAlpha(alpha)
-    f.rollTop:SetAlpha(alpha)
-    f.rollBottom:SetAlpha(alpha)
-    if not (ns.H3z0UI_LayoutMode and ns.H3z0UI_LayoutMode.isActive) then PlaceHolder() end
-    f:SetScale(math.max(0.6, math.min(1.6, tonumber(Get("scale")) or 1)))
-    f:SetWidth(math.max(320, math.min(1000, tonumber(Get("width")) or 600)))
-    local w = f:GetWidth()
-    f.rollTop:SetHeight(math.floor(w * 150 / 1000 + 0.5))
-    f.rollBottom:SetHeight(math.floor(w * 150 / 1000 + 0.5))
-    -- the text area starts under the top roll and ends over the bottom roll
-    f.content:ClearAllPoints()
-    f.content:SetPoint("TOPLEFT", 52, -(f.rollTop:GetHeight() + 22))
-    f.content:SetPoint("BOTTOMRIGHT", -52, f.rollBottom:GetHeight() + 56)
-    f.primary:ClearAllPoints()
-    f.primary:SetPoint("BOTTOMRIGHT", -52, f.rollBottom:GetHeight() + 6)
-    f.pageText:ClearAllPoints()
-    f.pageText:SetPoint("BOTTOMLEFT", 52, f.rollBottom:GetHeight() + 14)
-    Anchor()
+    f.sheet:SetShown(not chr)
+    f.rollTop:SetShown(not chr)
+    f.rollBottom:SetShown(not chr)
+    f.cbg:SetShown(chr)
+    f.cline:SetShown(chr)
+    f.cline2:SetShown(chr)
+    local ar, ag, ab = Accent()
+    local ink, ttl, soft = INK, INK_TITLE, INK_SOFT
+    if chr then
+        ink, ttl, soft = CINE_INK, CINE_TITLE, { ar, ag, ab }
+        local ca = math.max(0.3, math.min(1, tonumber(Get("chrAlpha")) or 0.92))
+        f.cbg:SetColorTexture(0.03, 0.035, 0.05, ca)
+        f.cline:SetColorTexture(ar, ag, ab, 0.9)
+        f.cline2:SetColorTexture(ar, ag, ab, 0.35)
+        for _, e in ipairs(f.portrait.edges) do e:SetColorTexture(ar, ag, ab, 0.85) end
+        f:SetScale(math.max(0.6, math.min(1.6, tonumber(Get("scale")) or 1)))
+        local maxW = (UIParent:GetWidth() / f:GetScale()) - 40
+        f:SetWidth(math.max(520, math.min(maxW, tonumber(Get("chrWidth")) or 1000)))
+        local portrait = PortraitWanted()
+        f.portrait:SetShown(portrait)
+        f.insetL, f.insetR = portrait and 232 or 48, 48
+        f.content:ClearAllPoints()
+        f.content:SetPoint("TOPLEFT", f.insetL, -28)
+        f.content:SetPoint("BOTTOMRIGHT", -f.insetR, 80)
+        f.primary:ClearAllPoints()
+        f.primary:SetPoint("BOTTOMRIGHT", -48, 20)
+        f.pageText:ClearAllPoints()
+        f.pageText:SetPoint("BOTTOMLEFT", f.insetL, 30)
+        Anchor()
+    else
+        f.portrait:Hide()
+        f.insetL, f.insetR = 52, 52
+        f.sheet:SetAlpha(alpha)
+        f.rollTop:SetAlpha(alpha)
+        f.rollBottom:SetAlpha(alpha)
+        if not (ns.H3z0UI_LayoutMode and ns.H3z0UI_LayoutMode.isActive) then PlaceHolder() end
+        f:SetScale(math.max(0.6, math.min(1.6, tonumber(Get("scale")) or 1)))
+        f:SetWidth(math.max(320, math.min(1000, tonumber(Get("width")) or 600)))
+        local w = f:GetWidth()
+        f.rollTop:SetHeight(math.floor(w * 150 / 1000 + 0.5))
+        f.rollBottom:SetHeight(math.floor(w * 150 / 1000 + 0.5))
+        -- the text area starts under the top roll and ends over the bottom roll
+        f.content:ClearAllPoints()
+        f.content:SetPoint("TOPLEFT", 52, -(f.rollTop:GetHeight() + 22))
+        f.content:SetPoint("BOTTOMRIGHT", -52, f.rollBottom:GetHeight() + 56)
+        f.primary:ClearAllPoints()
+        f.primary:SetPoint("BOTTOMRIGHT", -52, f.rollBottom:GetHeight() + 6)
+        f.pageText:ClearAllPoints()
+        f.pageText:SetPoint("BOTTOMLEFT", 52, f.rollBottom:GetHeight() + 14)
+        Anchor()
+    end
     local size = tonumber(Get("fontSize")) or 16
-    SetFont(f.npc, tonumber(Get("npcSize")) or 15, "")
-    f.npc:SetTextColor(INK_SOFT[1], INK_SOFT[2], INK_SOFT[3])
+    SetFont(f.npc, tonumber(Get("npcSize")) or 15, chr and "OUTLINE" or "")
+    f.npc:SetTextColor(soft[1], soft[2], soft[3])
     SetFont(f.title, tonumber(Get("titleSize")) or 21, "")
-    f.title:SetTextColor(INK_TITLE[1], INK_TITLE[2], INK_TITLE[3])
+    f.title:SetTextColor(ttl[1], ttl[2], ttl[3])
     SetFont(f.body, size, "")
-    f.body:SetTextColor(INK[1], INK[2], INK[3])
-    f.body:SetShadowOffset(0, 0)
+    f.body:SetTextColor(ink[1], ink[2], ink[3])
+    if chr then
+        f.body:SetShadowOffset(1, -1)
+        f.body:SetShadowColor(0, 0, 0, 0.8)
+    else
+        f.body:SetShadowOffset(0, 0)
+    end
     SetFont(f.sub, size - 1, "")
-    f.sub:SetTextColor(INK[1], INK[2], INK[3])
+    f.sub:SetTextColor(ink[1], ink[2], ink[3])
     SetFont(f.subHead, size, "")
-    f.subHead:SetTextColor(INK_TITLE[1], INK_TITLE[2], INK_TITLE[3])
+    f.subHead:SetTextColor(ttl[1], ttl[2], ttl[3])
     SetFont(f.money, size - 1, "")
-    f.money:SetTextColor(INK[1], INK[2], INK[3])
+    f.money:SetTextColor(ink[1], ink[2], ink[3])
     SetFont(f.pageText, 12, "")
-    f.pageText:SetTextColor(INK_SOFT[1], INK_SOFT[2], INK_SOFT[3])
+    f.pageText:SetTextColor(soft[1], soft[2], soft[3])
     local bsize = tonumber(Get("buttonSize")) or 15
     for _, btn in ipairs({ f.primary, f.secondary }) do
         SetFont(btn.text, bsize, "")
@@ -1008,6 +1148,7 @@ end
 ---------------------------------------------------------------------------
 local function KeyLabel(i)
     if not Get("numberKeys") or i > 9 then return nil end
+    if Device() ~= "kbm" then return nil end      -- number keys are for the keyboard
     return tostring(i)
 end
 
@@ -1103,6 +1244,14 @@ local function WaitingLast(list)
     return first
 end
 
+-- quest level in front of the name (parchment: darker colours so they can be read)
+local function LevelText(title, level, questID)
+    local QLv = ns.H3z0QuestLevels
+    if not QLv then return title end
+    if level == nil then level = QLv.Level(questID, title) end
+    return QLv.Prefix(title, level, not Chronicle())
+end
+
 -- builds state.options = { { text, icon, run }, ... }
 local function GossipOptions()
     local list = {}
@@ -1110,13 +1259,15 @@ local function GossipOptions()
     if not GI then return list end
     for _, q in ipairs(GI.GetActiveQuests and GI.GetActiveQuests() or {}) do
         local id = q.questID
-        list[#list + 1] = { text = Str(q.title) ~= "" and q.title or "?", secretText = IsSecret(q.title) and q.title or nil, icon = ActiveIcon(id, q, q.isComplete),
+        if ns.H3z0QuestLevels then ns.H3z0QuestLevels.Remember(id, q.title, q.questLevel) end
+        list[#list + 1] = { text = Str(q.title) ~= "" and LevelText(q.title, q.questLevel, id) or "?", secretText = IsSecret(q.title) and q.title or nil, icon = ActiveIcon(id, q, q.isComplete),
             run = function() GI.SelectActiveQuest(id) end, quest = true,
             waiting = (not IsSecret(q.isComplete)) and not q.isComplete }
     end
     for _, q in ipairs(GI.GetAvailableQuests and GI.GetAvailableQuests() or {}) do
         local id = q.questID
-        list[#list + 1] = { text = Str(q.title) ~= "" and q.title or "?", secretText = IsSecret(q.title) and q.title or nil, icon = OfferIcon(id, q),
+        if ns.H3z0QuestLevels then ns.H3z0QuestLevels.Remember(id, q.title, q.questLevel) end
+        list[#list + 1] = { text = Str(q.title) ~= "" and LevelText(q.title, q.questLevel, id) or "?", secretText = IsSecret(q.title) and q.title or nil, icon = OfferIcon(id, q),
             run = function() GI.SelectAvailableQuest(id) end, quest = true }
     end
     local opts = GI.GetOptions and GI.GetOptions() or {}
@@ -1135,7 +1286,8 @@ local function GreetingOptions()
         local idx = i
         local title, isComplete = GetActiveTitle(i)
         local qid = GetActiveQuestID and GetActiveQuestID(i)
-        list[#list + 1] = { text = Str(title) ~= "" and title or "?", secretText = IsSecret(title) and title or nil, icon = ActiveIcon(qid, nil, isComplete),
+        local lvl = GetActiveLevel and GetActiveLevel(i)
+        list[#list + 1] = { text = Str(title) ~= "" and LevelText(title, lvl, qid) or "?", secretText = IsSecret(title) and title or nil, icon = ActiveIcon(qid, nil, isComplete),
             run = function() SelectActiveQuest(idx) end, quest = true,
             waiting = (not IsSecret(isComplete)) and not isComplete }
     end
@@ -1145,7 +1297,8 @@ local function GreetingOptions()
         local isTrivial, freq, isRepeatable, isLegendary, qid
         if GetAvailableQuestInfo then isTrivial, freq, isRepeatable, isLegendary, qid = GetAvailableQuestInfo(i) end
         local info = { frequency = freq, isRepeatable = isRepeatable, isLegendary = isLegendary, isTrivial = isTrivial }
-        list[#list + 1] = { text = Str(GetAvailableTitle(i)) ~= "" and GetAvailableTitle(i) or "?", secretText = IsSecret(GetAvailableTitle(i)) and GetAvailableTitle(i) or nil, icon = OfferIcon(qid, info),
+        local lvl = GetAvailableLevel and GetAvailableLevel(i)
+        list[#list + 1] = { text = Str(GetAvailableTitle(i)) ~= "" and LevelText(GetAvailableTitle(i), lvl, qid) or "?", secretText = IsSecret(GetAvailableTitle(i)) and GetAvailableTitle(i) or nil, icon = OfferIcon(qid, info),
             run = function() SelectAvailableQuest(idx) end, quest = true }
     end
     return WaitingLast(list)
@@ -1376,6 +1529,11 @@ local function Collect()
         c.money = MoneyLine(GetRewardMoney and GetRewardMoney(), GetRewardXP and GetRewardXP())
         c.primaryText = COMPLETE_QUEST or "Complete Quest"
         c.secondaryText = nil
+    end
+    -- the quest's level in front of its name
+    if (mode == "detail" or mode == "progress" or mode == "complete") and c.title ~= ""
+        and not (c.secrets and c.secrets.title) then
+        c.title = LevelText(c.title, nil, GetQuestID and GetQuestID())
     end
     return c
 end
@@ -1625,7 +1783,8 @@ Render = function(typeIt)
     ApplyLook()
     local c = state.content
     if not c then return end
-    local width = f:GetWidth() - 104
+    local chr = Chronicle()
+    local width = f:GetWidth() - ((f.insetL or 52) + (f.insetR or 52))
     local y = 0
     local gap = 8
 
@@ -1718,7 +1877,8 @@ Render = function(typeIt)
         elseif f.rewardHead then
             f.rewardHead:Hide()
         end
-        local colW = math.floor((width - 8) / 2)
+        local cols = chr and 3 or 2
+        local colW = math.floor((width - 8 * (cols - 1)) / cols)
         local rsize = tonumber(Get("rewardSize")) or 13
         local rowH = math.max(36, rsize * 2 + 10)
         -- which choice sells for the most (only when there is a real choice and every price is known)
@@ -1784,7 +1944,9 @@ Render = function(typeIt)
             local q = rw.quality
             -- dark ink on the parchment; epic and better keep their colour (darkened)
             local qc = q and q >= 3 and type(ITEM_QUALITY_COLORS) == "table" and ITEM_QUALITY_COLORS[q]
-            if qc then b.name:SetTextColor(qc.r * 0.6, qc.g * 0.6, qc.b * 0.6) else b.name:SetTextColor(INK[1], INK[2], INK[3]) end
+            local dark = chr and 1 or 0.6
+            local ink = chr and CINE_INK or INK
+            if qc then b.name:SetTextColor(qc.r * dark, qc.g * dark, qc.b * dark) else b.name:SetTextColor(ink[1], ink[2], ink[3]) end
             local selected = rw.choice and state.choice == rw.index
             local r, g, bb = Accent()
             -- the chosen reward: a deep red brush stroke (the red of the scroll's headers), light text on it
@@ -1792,20 +1954,26 @@ Render = function(typeIt)
             if selected then b.name:SetTextColor(1, 0.95, 0.84) end
             -- chosen: bright frame and a check mark; a choosable one gets a faint frame
             local ea = selected and 1 or (rw.choice and 0.28 or 0)
-            for _, e in ipairs(b.edges) do e:SetColorTexture(selected and 0.45 or 0.3, selected and 0.06 or 0.2, selected and 0.05 or 0.1, ea) end
+            for _, e in ipairs(b.edges) do
+                if chr then
+                    if selected then e:SetColorTexture(r, g, bb, ea) else e:SetColorTexture(0.8, 0.8, 0.8, ea) end
+                else
+                    e:SetColorTexture(selected and 0.45 or 0.3, selected and 0.06 or 0.2, selected and 0.05 or 0.1, ea)
+                end
+            end
             b.check:SetShown(selected and true or false)
             b.stamp:SetShown(selected and true or false)
             -- keep the name clear of the stamp
             b.name:ClearAllPoints()
             b.name:SetPoint("LEFT", b.icon, "RIGHT", 6, 0)
             b.name:SetPoint("RIGHT", selected and -40 or -4, 0)
-            local col = (i - 1) % 2
-            local rowI = math.floor((i - 1) / 2)
+            local col = (i - 1) % cols
+            local rowI = math.floor((i - 1) / cols)
             b:ClearAllPoints()
             b:SetPoint("TOPLEFT", col * (colW + 8), y - rowI * (rowH + 4))
             b:Show()
         end
-        y = y - math.ceil(#c.rewards / 2) * (rowH + 4) - 2
+        y = y - math.ceil(#c.rewards / cols) * (rowH + 4) - 2
     elseif f.rewardHead then
         f.rewardHead:Hide()
     end
@@ -1917,8 +2085,13 @@ Render = function(typeIt)
 
     -- top roll + text + a gap + the buttons + the bottom roll
     local buttonsH = (tonumber(Get("buttonSize")) or 15) + 24
-    local need = f.rollTop:GetHeight() + 14 + (-y) + 20 + buttonsH + 6 + f.rollBottom:GetHeight()
-    SetPanelHeight(math.max(tonumber(Get("minHeight")) or 640, need))
+    if chr then
+        local need = 28 + (-y) + 20 + buttonsH + 26
+        SetPanelHeight(math.max(tonumber(Get("chrMinHeight")) or 230, need))
+    else
+        local need = f.rollTop:GetHeight() + 14 + (-y) + 20 + buttonsH + 6 + f.rollBottom:GetHeight()
+        SetPanelHeight(math.max(tonumber(Get("minHeight")) or 640, need))
+    end
     if Lorekeeper.PadRefresh then Lorekeeper.PadRefresh(false) end
 end
 
@@ -1942,6 +2115,7 @@ local function OpenMode(mode)
         return
     end
     local wasOpen = f:IsShown() and not FadingOut()
+    if not wasOpen then UpdatePortrait() end
     Render(true)
     if not f:IsShown() then
         FadeIn()
@@ -2102,6 +2276,8 @@ _G.H3z0UI_LorekeeperActive = function()
     end
     return active and On() or false
 end
+local loginStyle
+_G.H3z0UI_LorekeeperLoginStyle = function() return loginStyle or Get("style") end
 _G.H3z0UI_LorekeeperBlockedBy = function()
     if WindowStyle() then
         local W = WindowModule()
@@ -2178,11 +2354,13 @@ loader:SetScript("OnEvent", function(self, event, name)
     end
     self:UnregisterEvent("PLAYER_LOGIN")
     pcall(MigrateSizes)
+    loginStyle = Get("style")
     local ok, err = pcall(TakeOver)
     if not ok then
         lastErr = "TakeOver: " .. tostring(err)
         if geterrorhandler then geterrorhandler()(err) end
     end
+    C_Timer.After(8, function() Lorekeeper.AskLater(0) end)
 end)
 
 _G.H3z0UI_RefreshLorekeeper = function()
@@ -2218,6 +2396,7 @@ _G.H3z0UI_LorekeeperTest = function()
     state.mode = "test"
     state.pages = SplitPages(state.content.text)
     local wasOpen = f:IsShown() and not FadingOut()
+    UpdatePortrait()
     Render(true)
     if not f:IsShown() or FadingOut() then FadeIn() end
     f:Show()
@@ -2300,6 +2479,108 @@ function Lorekeeper.ShowSetup()
     setup:Show()
 end
 _G.H3z0UI_ShowLorekeeperSetup = function() Lorekeeper.ShowSetup() end
+
+---------------------------------------------------------------------------
+-- Asked once after the update to 0.28.7: how should quests and NPC talks look?
+-- Scroll, Chronicle, or the game's own windows (Lorekeeper off).
+-- Changeable later: H3z0 Features > Quest Log > Quest Dialogue.
+---------------------------------------------------------------------------
+local ASK_STEP = 287
+local ask
+function Lorekeeper.ShowStyleAsk()
+    local db = DB()
+    if not db or db.styleAsked == ASK_STEP then return end
+    if ask then ask:Show() return end
+    local s = CreateFrame("Frame", "H3z0UI_LorekeeperStyleAsk", UIParent)
+    s:SetSize(400, 292)
+    s:SetPoint("CENTER", UIParent, "CENTER", 0, 120)
+    s:SetFrameStrata("DIALOG")
+    s:EnableMouse(true)
+    local Round = ns.Round
+    if Round and Round.Panel then
+        local ok, bg = pcall(Round.Panel, s, 10)
+        if ok and bg then
+            bg:SetAllPoints(s)
+            bg:SetFrameLevel(s:GetFrameLevel())
+            local fill = Round.SLATE_FILL or { 0.075, 0.095, 0.12 }
+            pcall(bg.SetFillColor, bg, fill[1], fill[2], fill[3], 0.97)
+            pcall(bg.SetBorderColor, bg, 0, 0, 0, 0)
+        end
+    end
+    local r, g, b = Accent()
+    s.title = s:CreateFontString(nil, "OVERLAY")
+    SetFont(s.title, 16, "OUTLINE")
+    s.title:SetPoint("TOP", 0, -14)
+    s.title:SetText("Quests and NPC talks")
+    s.title:SetTextColor(r, g, b)
+    s.sub = s:CreateFontString(nil, "OVERLAY")
+    SetFont(s.sub, 12, "")
+    s.sub:SetPoint("TOP", s.title, "BOTTOM", 0, -8)
+    s.sub:SetWidth(350)
+    s.sub:SetText("How do you want quests and NPC talks to look? You can change this any time in H3z0 Features > Quest Log > Quest Dialogue.")
+    s.sub:SetTextColor(0.8, 0.8, 0.8)
+
+    local function Done(style)
+        local d = DB()
+        if not d then return end
+        d.styleAsked = ASK_STEP
+        if style == "default" then
+            d.enabled = false
+        else
+            d.enabled = true
+            d.style = style
+        end
+        s:Hide()
+        -- Lorekeeper takes the game's windows over at login, so going to or from the
+        -- game's own windows needs a reload; Scroll and Chronicle swap at once
+        local wantOn = style ~= "default"
+        local needReload = (wantOn ~= (active and true or false))
+        if needReload then
+            local Q = _G.H3z0UI
+            if Q and Q.GUI and Q.GUI.ShowConfirmation then
+                Q.GUI:ShowConfirmation({
+                    reload = true, title = "Reload UI?",
+                    message = "Your quest and NPC window choice takes effect after a reload.",
+                    acceptText = "Reload", cancelText = "Later",
+                    onAccept = function() if Q.SafeReload then Q:SafeReload() else ReloadUI() end end,
+                })
+            end
+        elseif _G.H3z0UI_RefreshLorekeeper then
+            _G.H3z0UI_RefreshLorekeeper()
+        end
+    end
+    local choices = {
+        { "Scroll", "scroll", "A parchment scroll on the right" },
+        { "Chronicle", "chronicle", "A dark box at the bottom with the NPC portrait" },
+        { "Game default", "default", "The game's own quest and NPC windows" },
+    }
+    for i, c in ipairs(choices) do
+        local btn = ActionButton(s)
+        btn:SetPoint("TOP", 0, -92 - (i - 1) * 62)
+        SetFont(btn.text, 14, "OUTLINE")
+        SetAction(btn, c[1], nil)
+        btn.text:SetTextColor(0.97, 0.95, 0.9)
+        btn:SetSize(300, 38)
+        btn.run = function() Done(c[2]) end
+        local hint = s:CreateFontString(nil, "OVERLAY")
+        SetFont(hint, 10, "")
+        hint:SetPoint("TOP", btn, "BOTTOM", 0, -2)
+        hint:SetText(c[3])
+        hint:SetTextColor(0.62, 0.62, 0.62)
+    end
+    ask = s
+end
+
+-- asked once, a few seconds after login, never in combat
+Lorekeeper.AskLater = function(tries)
+    local db = DB()
+    if not db or db.styleAsked == ASK_STEP then return end
+    if InCombatLockdown() or (tries or 0) > 12 then
+        if (tries or 0) <= 12 then C_Timer.After(10, function() Lorekeeper.AskLater((tries or 0) + 1) end) end
+        return
+    end
+    pcall(Lorekeeper.ShowStyleAsk)
+end
 
 ---------------------------------------------------------------------------
 -- The scroll is placed only with the Lorekeeper sliders in the H3z0 UI menu
@@ -2392,7 +2673,7 @@ local function BuildMover()
 end
 _G.H3z0UI_LorekeeperMove = function()
     if InCombatLockdown() then return end
-    if WindowStyle() then return end
+    if WindowStyle() or Chronicle() then return end
     if _G.H3z0UI_LorekeeperTest then _G.H3z0UI_LorekeeperTest() end
     local h = Holder()
     PlaceHolder()

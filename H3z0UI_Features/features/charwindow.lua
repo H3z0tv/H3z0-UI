@@ -576,14 +576,31 @@ local function LayoutTabs()
     for _, ov in pairs(overlays) do if not ov.used then ov:Hide() end end
 end
 
+-- ConsolePort: its cursor treats every mouse-enabled frame as a place to stand. The game's own
+-- slot buttons (see-through, over or under ours) and our icons are the same spot, so the cursor
+-- jumped between them and the tooltip came and went. Ours is the one it uses; the game's are ignored.
+local function ConsolePortOn()
+    return type(_G.ConsolePort) == "table" or (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("ConsolePort")) or false
+end
+local function IgnoreForCursor(f)
+    if f and ConsolePortOn() then f.ignoreNode = true end
+end
+local function RegisterWithCursor(f)
+    local CP = _G.ConsolePort
+    if f and type(CP) == "table" and type(CP.AddInterfaceCursorFrame) == "function" then
+        pcall(CP.AddInterfaceCursorFrame, CP, f)
+    end
+end
+
 local function NewSlotView(key, side)
     local C = Colors()
     local v = CreateFrame("Frame", nil, win.body)
     v.key = key
     v.side = side
     v:SetSize(side == "weapon" and (MIDNIGHT and 185 or 150) or COL, ICON)
-    v.iconFrame = CreateFrame("Frame", nil, v)
+    v.iconFrame = CreateFrame("Button", nil, v)
     v.iconFrame:SetSize(ICON, ICON)
+    v.iconFrame:RegisterForClicks("LeftButtonUp")
     v.outline = v.iconFrame:CreateTexture(nil, "BACKGROUND")
     v.outline:SetAllPoints()
     v.outline:SetColorTexture(0.3, 0.3, 0.3, 1)
@@ -629,8 +646,12 @@ local function NewSlotView(key, side)
         if not has then GameTooltip:SetText(SlotLabel(key)) end
         GameTooltip:Show()
     end)
-    ic:SetScript("OnLeave", function() v.hl:Hide() GameTooltip:Hide() end)
-    ic:SetScript("OnMouseUp", function(_, button)
+    ic:SetScript("OnLeave", function(self)
+        v.hl:Hide()
+        -- only take our own tooltip down (a controller cursor moves between frames quickly)
+        if GameTooltip:GetOwner() == self then GameTooltip:Hide() end
+    end)
+    ic:SetScript("OnClick", function(_, button)
         if not v.slotId or button ~= "LeftButton" then return end
         local link = GetInventoryItemLink("player", v.slotId)
         if link and IsModifiedClick and IsModifiedClick("CHATLINK") and ChatEdit_InsertLink then
@@ -1335,9 +1356,11 @@ local function UpdateFooter()
     end
     local avg = n > 0 and sum / n or 0
     local avgFmt = "%.0f"
-    if MIDNIGHT and GetAverageItemLevel then
-        local ok, _, equipped = pcall(GetAverageItemLevel)
-        if ok and type(equipped) == "number" and not Secret(equipped) then avg, avgFmt = equipped, "%.1f" end
+    -- the game's own number wherever it has one (empty slots count as 0 there, like everywhere
+    -- else in the game); the own count above only where the game gives nothing
+    if ns.H3z0ItemLevel then
+        local ok, v = pcall(ns.H3z0ItemLevel, "player")
+        if ok and type(v) == "number" and v > 0 then avg, avgFmt = v, "%.1f" end
     end
     local C = Colors()
     local label = (_G.ITEM_LEVEL_ABBR or "Item Level")
@@ -1609,10 +1632,18 @@ local function Build()
         win:SetToplevel(true)
         win:SetClampedToScreen(true)
         win:Hide()
+        if ns.H3z0Motion then ns.H3z0Motion.WatchWindow(win) end
     end
     win:SetSize(WIN_W, WIN_H)
     win:SetScale(Scale())
     win:EnableMouse(true)
+    RegisterWithCursor(win)
+    -- Midnight keeps the game's slot buttons in the game's window under ours: the cursor skips them
+    if ConsolePortOn() then
+        for _, list in ipairs({ LEFT, RIGHT, WEAPONS }) do
+            for _, key in ipairs(list) do IgnoreForCursor(_G["Character" .. key .. "Slot"]) end
+        end
+    end
     local bg = Panel(win, 10)
     bg:SetAllPoints(win)
     bg:SetFrameLevel(math.max(0, win:GetFrameLevel() - 1))
@@ -1724,6 +1755,7 @@ local function PlaceSlotButton(key)
     end
     b:SetFrameLevel(v.iconFrame:GetFrameLevel() + 5)
     b:EnableMouse(true)
+    IgnoreForCursor(b)
     if not b:IsShown() then b:Show() end
 end
 
@@ -2218,11 +2250,51 @@ local function HideOurs()
     evFrame:UnregisterAllEvents()
 end
 
+---------------------------------------------------------------------------
+-- The item tooltip, made sure: the game's slot button (lent on top of our icon) shows it on hover, but on Midnight it sometimes
+-- shows nothing (its own code stops on the item's protected data, or the item isn't loaded yet). A few times a second, while the
+-- window is open: the slot under the mouse with no tooltip of its own gets ours; when the item's data arrives, it is filled in.
+---------------------------------------------------------------------------
+local tipAcc, tipSlot = 0, nil
+local function SlotUnderMouse()
+    for key, v in pairs(slotViews) do
+        if v.slotId and v:IsVisible() then
+            local b = lent.active and lent.slots[key] and lent.slots[key].button
+            if (b and b:IsVisible() and b:IsMouseOver()) or (v.iconFrame and v.iconFrame:IsMouseOver()) then
+                return key, v, (b and b:IsVisible() and b:IsMouseOver()) and b or v.iconFrame
+            end
+        end
+    end
+end
+local function EnsureSlotTip(elapsed)
+    tipAcc = tipAcc + (elapsed or 0)
+    if tipAcc < 0.12 then return end
+    tipAcc = 0
+    if not (win and win:IsShown() and GameTooltip) then tipSlot = nil return end
+    local key, v, owner = SlotUnderMouse()
+    if not key then tipSlot = nil return end
+    if GetCursorInfo and GetCursorInfo() then return end          -- carrying an item: the game shows where it goes
+    local hasItem = GetInventoryItemLink("player", v.slotId) ~= nil
+    local shown = GameTooltip:IsShown() and GameTooltip:GetOwner() == owner and (GameTooltip:NumLines() or 0) > (hasItem and 1 or 0)
+    if shown and tipSlot == key then return end
+    if shown then tipSlot = key return end
+    tipSlot = key
+    GameTooltip:SetOwner(owner, v.side == "right" and "ANCHOR_LEFT" or "ANCHOR_RIGHT")
+    local ok, has = pcall(GameTooltip.SetInventoryItem, GameTooltip, "player", v.slotId)
+    if not (ok and has) then
+        local link = GetInventoryItemLink("player", v.slotId)
+        if link then pcall(GameTooltip.SetHyperlink, GameTooltip, link) else GameTooltip:SetText(SlotLabel(key)) end
+    end
+    GameTooltip:Show()
+end
+CW.EnsureSlotTip = EnsureSlotTip
+
 local tickAcc = 0
 local watcher = CreateFrame("Frame")
 watcher:SetScript("OnUpdate", function(_, elapsed)
     local g = CharacterFrame
     if not g then return end
+    pcall(EnsureSlotTip, elapsed)
     if MIDNIGHT then return MidnightTick(elapsed) end
     if not Enabled() then
         if parked or (win and win:IsShown()) then

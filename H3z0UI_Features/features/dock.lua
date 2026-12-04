@@ -29,7 +29,7 @@ local DEFAULT_SLOTS = {
     character = "left", spellbook = "left", talents = "left", achievements = "left",
     quest = "left", guild = "left", social = "left",
     groupfinder = "right", adventure = "right", collections = "right",
-    housing = "right", vault = "right", menu = "right",
+    housing = "right", vault = "right", menu = "right", bags = "left",
     mode_pc = "off",
 }
 
@@ -76,6 +76,12 @@ function Dock.WantsMenusHidden()
     return On() and Get("hideBlizzardMenus") ~= false
 end
 
+-- the bag bar in the corner: the Top Dock has no bag button, and the bags open with the
+-- bag key or from the H3z0 bags themselves, so the bar goes away with the micro menu
+function Dock.WantsBagsHidden()
+    return On() and Get("hideBagBar") ~= false
+end
+
 local function ClassColor()
     local _, class = UnitClass("player")
     local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
@@ -93,7 +99,12 @@ end
 ---------------------------------------------------------------------------
 local function Defs()
     local M = ns.H3zMenu
-    return M and M.MICRO
+    if not (M and M.MICRO) then return nil end
+    -- the menu icons plus the dock's own bag button, last
+    local list = {}
+    for i, def in ipairs(M.MICRO) do list[i] = def end
+    if M.BAGS then list[#list + 1] = M.BAGS end
+    return list
 end
 
 local function KeyOf(def) return def.custom end

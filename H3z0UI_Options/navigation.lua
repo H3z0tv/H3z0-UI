@@ -3,13 +3,19 @@ local GUI = H3z0UI.GUI
 local UIKit = ns.UIKit
 
 local groups = {
+    -- 0.30.0: one group per kind of thing, each a button in the icon bar
     { "H3z0 UI", { "h3z_features" } },
-    { ns.L["Setup"], { "home", "welcome", "global", "help" } },
-    { ns.L["Frames & Bars"], { "h3z_unitframes", "h3z_partyframes", "h3z_nameplates", "action_bars" } },
-    { ns.L["Abilities & Auras"], { "cooldown_manager", "resource_bars", "h3z_customtrackers", "auras" } },
-    { ns.L["Interface"], { "appearance", "minimap", "infobar", "h3z_herald", "h3z_arcanum", "h3z_lorekeeper", "h3z_chat", "chat_tooltips", "bags", "alts" } },
-    { ns.L["Gameplay & Utilities"], { "gameplay", "reminders", "h3z_oracle", "qol" } },
+    { ns.L["Setup"], { "home", "welcome", "global", "help", "h3z_changelog" } },
+    { "Frames", { "h3z_unitframes", "h3z_partyframes", "h3z_nameplates" } },
+    { "Bars", { "action_bars", "resource_bars", "infobar", "minimap" } },
+    { "Combat", { "cooldown_manager", "h3z_customtrackers", "auras", "h3z_interrupts", "reminders", "h3z_oracle" } },
+    { "Quests", { "h3z_quests", "h3z_lorekeeper" } },
+    { "Chat", { "h3z_chat", "chat_tooltips" } },
+    { "Bags", { "bags", "alts" } },
+    { ns.L["Interface"], { "appearance", "h3z_herald", "h3z_arcanum" } },
+    { "Gameplay", { "gameplay", "qol" } },
 }
+GUI.SidebarGroups = groups   -- the icon bar of the options window shows one button per group
 
 local function Owner(body)
     local pageIndex
@@ -35,6 +41,9 @@ end
 function GUI:StopOptionsPageAnimation(page)
     if not page then return end
     if UIKit.CancelValueAnimation then UIKit.CancelValueAnimation(page, "options-page") end
+    -- put the page back only when it was moved (setting its point again lays the whole page out again)
+    if not page._h3zPageMoved then return end
+    page._h3zPageMoved = nil
     page:SetAlpha(1)
     local anchor = page._optionsEntranceAnchor
     if anchor then page:SetPoint("TOPLEFT", anchor.relativeTo, "TOPRIGHT", anchor.x, anchor.y) end
@@ -43,8 +52,11 @@ end
 function GUI:AnimateOptionsPage(page)
     if not page then return end
     self:StopOptionsPageAnimation(page)
+    -- motion.lua animates the page without moving it (no layout every frame)
+    if self._h3zMotionPages then return end
     local anchor = page._optionsEntranceAnchor
     if not anchor or not self:IsOptionsMotionEnabled() or not UIKit.AnimateValue then return end
+    page._h3zPageMoved = true
     UIKit.AnimateValue(page, "options-page", {
         fromValue = 0, toValue = 1, duration = 0.13,
         onUpdate = function(owner, _, progress)
@@ -539,6 +551,9 @@ local function SelectPage(frame, tile, page)
     GUI:UpdateTileNavigationTitle(tile)
     GUI:AnimateOptionsPage(tile._pageFrame)
 end
+
+-- 0.30.0: the sidebar (Shell v4) opens pages the same way as the page list
+function GUI:SelectNavigationPage(frame, tile, page) return SelectPage(frame, tile, page) end
 
 local function CreateFlyout(frame, docked)
     local C = GUI.Colors

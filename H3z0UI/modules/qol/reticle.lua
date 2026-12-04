@@ -168,7 +168,12 @@ local function UpdateRingAppearance()
     local baseAlpha = GetCurrentAlpha()
     local ringAlpha = baseAlpha
 
-    if gcdCooldown and gcdCooldown:IsShown() and settings.gcdEnabled then
+    local gcdShown = false
+    if gcdCooldown then
+        local ok, v = pcall(gcdCooldown.IsShown, gcdCooldown)
+        gcdShown = ok and not (issecretvalue and issecretvalue(v)) and v and true or false
+    end
+    if gcdShown and settings.gcdEnabled then
         local fadeAmount = settings.gcdFadeRing or 0.35
         ringAlpha = baseAlpha * (1 - fadeAmount)
     end

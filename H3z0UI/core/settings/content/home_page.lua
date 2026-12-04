@@ -74,9 +74,8 @@ local function SpecInfo()
 end
 
 local function ItemLevelInfo()
-    if not GetAverageItemLevel then return "-" end
-    local _, equipped = GetAverageItemLevel()
-    return equipped and string.format("%.1f", equipped) or "-"
+    local v = ns.H3z0ItemLevel and ns.H3z0ItemLevel("player")
+    return (type(v) == "number" and v > 0) and string.format("%.1f", v) or "-"
 end
 
 local function ProfileName()
@@ -141,25 +140,75 @@ local function BuildHomeContent(content)
     local r, g, b = Accent()
     local updaters = {}
 
-    -- hero
-    local hero = Card(content, W, 74)
+    -- hero (0.30.0): a greeting by name, your character, the version, and a soft light that
+    -- slides across now and then
+    local HERO_H = 104
+    local hero = Card(content, W, HERO_H)
     hero:SetPoint("TOPLEFT", PADDING, y)
+    local lr, lg, lb = r, g, b
+    if C.accentLight then lr, lg, lb = C.accentLight[1], C.accentLight[2], C.accentLight[3] end
     local glow = hero:CreateTexture(nil, "BORDER")
     glow:SetTexture(WHITE)
     glow:SetPoint("TOPLEFT", 6, -6)
     glow:SetPoint("BOTTOMRIGHT", -6, 6)
-    glow:SetGradient("HORIZONTAL", CreateColor(r, g, b, 0.16), CreateColor(r, g, b, 0))
-    local title = CreateWrappedLabel(hero, "H3z0 UI", 22, C.text)
+    glow:SetGradient("HORIZONTAL", CreateColor(r, g, b, 0.22), CreateColor(lr, lg, lb, 0.02))
+    local edge = hero:CreateTexture(nil, "ARTWORK")
+    edge:SetTexture(WHITE)
+    edge:SetHeight(2)
+    edge:SetPoint("BOTTOMLEFT", hero, "BOTTOMLEFT", 10, 4)
+    edge:SetPoint("BOTTOMRIGHT", hero, "BOTTOMRIGHT", -10, 4)
+    edge:SetGradient("HORIZONTAL", CreateColor(r, g, b, 0.9), CreateColor(lr, lg, lb, 0))
+    -- the light band
+    local shine = hero:CreateTexture(nil, "ARTWORK")
+    shine:SetTexture(WHITE)
+    shine:SetSize(140, HERO_H - 12)
+    shine:SetGradient("HORIZONTAL", CreateColor(1, 1, 1, 0), CreateColor(1, 1, 1, 0.07))
+    local shine2 = hero:CreateTexture(nil, "ARTWORK")
+    shine2:SetTexture(WHITE)
+    shine2:SetSize(140, HERO_H - 12)
+    shine2:SetPoint("LEFT", shine, "RIGHT", 0, 0)
+    shine2:SetGradient("HORIZONTAL", CreateColor(1, 1, 1, 0.07), CreateColor(1, 1, 1, 0))
+    local t = 0
+    hero:SetScript("OnUpdate", function(_, el)
+        t = t + el
+        local cycle = t % 7
+        if cycle > 1.6 then shine:Hide() shine2:Hide() return end
+        local motion = not (GUI.IsOptionsMotionEnabled) or GUI:IsOptionsMotionEnabled()
+        if not motion then shine:Hide() shine2:Hide() return end
+        shine:Show() shine2:Show()
+        shine:ClearAllPoints()
+        shine:SetPoint("LEFT", hero, "LEFT", -280 + (W + 280) * (cycle / 1.6), 0)
+    end)
+    hero:SetClipsChildren(true)
+
+    local function Greeting()
+        local h = tonumber(date("%H")) or 12
+        return (h < 5 and "Good night") or (h < 12 and "Good morning") or (h < 18 and "Good afternoon") or "Good evening"
+    end
+    local title = CreateWrappedLabel(hero, "", 24, C.text)
     title:SetWordWrap(false)
-    title:SetPoint("TOPLEFT", 20, -14)
-    local who = CreateWrappedLabel(hero, "", 12, C.textMuted, W - 40)
+    title:SetPoint("TOPLEFT", 22, -20)
+    local who = CreateWrappedLabel(hero, "", 12, C.textMuted, W - 260)
     who:SetWordWrap(false)
-    who:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+    who:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+    local ver = CreateWrappedLabel(hero, "", 11, C.textMuted)
+    ver:SetWordWrap(false)
+    ver:SetPoint("TOPRIGHT", hero, "TOPRIGHT", -20, -22)
+    ver:SetJustifyH("RIGHT")
+    local brand = CreateWrappedLabel(hero, "H3z0 UI", 18, C.text)
+    brand:SetWordWrap(false)
+    brand:SetPoint("BOTTOMRIGHT", ver, "TOPRIGHT", 0, 4)
+    brand:SetJustifyH("RIGHT")
+    brand:SetTextColor(r, g, b, 1)
     updaters[#updaters + 1] = function()
         local n, d = CharacterInfo()
-        who:SetText(n .. "  -  " .. d)
+        title:SetText(Greeting() .. ", " .. n)
+        local realm = GetRealmName and GetRealmName() or ""
+        who:SetText(d .. ((realm ~= "") and ("  ·  " .. realm) or ""))
+        local v = (H3z0UI and (H3z0UI.versionLabel or H3z0UI.versionString)) or ""
+        ver:SetText(v ~= "" and ("v" .. v) or "")
     end
-    y = y - 74 - 16
+    y = y - HERO_H - 16
 
     -- stat tiles
     y = SectionTitle(content, "Overview", y, W)
@@ -186,9 +235,63 @@ local function BuildHomeContent(content)
         val:SetWordWrap(false)
         val:SetPoint("TOPLEFT", cap, "BOTTOMLEFT", 0, -6)
         local fn = s[2]
-        updaters[#updaters + 1] = function() val:SetText(tostring(fn() or "-")) end
+        -- 0.30.0: numbers count up when the page opens
+        updaters[#updaters + 1] = function()
+            local text = tostring(fn() or "-")
+            local num, rest = text:match("^(%d+%.?%d*)(.*)$")
+            local UK = ns.UIKit
+            local motion = not (GUI.IsOptionsMotionEnabled) or GUI:IsOptionsMotionEnabled()
+            if num and UK and UK.AnimateValue and motion then
+                local target = tonumber(num) or 0
+                local decimals = num:find("%.") and #num:match("%.(%d+)") or 0
+                UK.AnimateValue(val, "homecount", { fromValue = 0, toValue = 1, duration = 0.6,
+                    onUpdate = function(o, _, p)
+                        local e = 1 - (1 - p) ^ 3
+                        o:SetText(string.format("%." .. decimals .. "f", target * e) .. rest)
+                    end,
+                    onFinish = function(o) o:SetText(text) end })
+            else
+                val:SetText(text)
+            end
+        end
     end
     y = y - (math.ceil(#stats / perRow) * 68) - 8
+
+    -- 0.30.0: what's new in this version (the first lines of the patch notes)
+    do
+        local wn = ns.WhatsNew
+        local items = {}
+        for _, sec in ipairs((wn and wn.sections) or {}) do
+            for _, it in ipairs(sec.items or {}) do
+                if #items < 3 then items[#items + 1] = it end
+            end
+        end
+        if #items > 0 then
+            y = SectionTitle(content, "What's New in " .. ((wn and wn.version) or ""), y, W)
+            local card = Card(content, W, 10)
+            card:SetPoint("TOPLEFT", PADDING, y)
+            local cy = -12
+            for _, it in ipairs(items) do
+                local dot = card:CreateTexture(nil, "ARTWORK")
+                dot:SetTexture(WHITE)
+                dot:SetVertexColor(r, g, b, 1)
+                dot:SetSize(5, 5)
+                dot:SetPoint("TOPLEFT", 16, cy - 5)
+                local fs = CreateWrappedLabel(card, it, 11, C.text, W - 60)
+                fs:SetPoint("TOPLEFT", 30, cy)
+                local h = fs:GetStringHeight() or 14
+                if h < 12 then h = 14 end
+                cy = cy - h - 8
+            end
+            local more = GUI:CreateButton(card, "All patch notes", 150, 24, function()
+                if _G.H3z0UI_ShowWhatsNew then _G.H3z0UI_ShowWhatsNew() end
+            end)
+            more:SetPoint("TOPLEFT", 16, cy - 2)
+            cy = cy - 36
+            card:SetHeight(-cy)
+            y = y + cy - 14
+        end
+    end
 
     -- quick actions
     y = SectionTitle(content, "Quick Actions", y, W)
@@ -201,7 +304,7 @@ local function BuildHomeContent(content)
         { "Patch Notes", function()
             if _G.H3z0UI_ShowWhatsNew then _G.H3z0UI_ShowWhatsNew() end
         end },
-        { "Reload UI", function() ReloadUI() end },
+        { "Reload UI", function() H3z0UI_ReloadUI() end },
         { "Reset Layout", function()
             if _G.H3z0UI_ResetLayout then _G.H3z0UI_ResetLayout() end
         end },

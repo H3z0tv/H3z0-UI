@@ -73,6 +73,31 @@ local function BuildPartyFramesTab(tabContent)
 
     -- the style follows the UI version (H3z0 Features > UI Look): Modern v2 = v2, else classic
     local v2 = GUI:LookIs("v2")
+    local box = GUI:LookIs("v3", "v4")
+    if box then
+        Section("Layout (Modern v3 Boxes)")
+        Info("No portrait: the bar in the class colour with the role icon and name above it, a big health number at its end, class icon, level and a short power line inside.", 34)
+        Slider("Scale", 0.5, 2.0, 0.05, "scale")
+        Slider("Spacing", 0, 40, 1, "spacing")
+        Check("Grow Upwards", "growUp")
+        if pf.boxWidth == nil then pf.boxWidth = 190 end
+        if pf.boxHeight == nil then pf.boxHeight = 26 end
+        Slider("Bar Width", 100, 320, 1, "boxWidth")
+        Slider("Bar Height", 14, 48, 1, "boxHeight")
+        if pf.boxIconSize == nil then pf.boxIconSize = 0 end
+        Slider("Class Icon Size (0 = bar height)", 0, 56, 1, "boxIconSize")
+        Slider("Font Size", 8, 18, 1, "fontSize")
+        if pf.nameFontSize == nil then pf.nameFontSize = 0 end
+        Slider("Name Font Size (0 = Font Size + 3)", 0, 24, 1, "nameFontSize")
+        Section("Elements")
+        Check("Show Power Line", "showPower")
+        Check("Show Role Icon", "showRole")
+        if pf.boxLevel == nil then pf.boxLevel = true end
+        Check("Show Level", "boxLevel")
+        Check("Show Leader Crown", "showLeader")
+        Check("Fade Members Out Of Range", "rangeFade")
+    end
+    if not box then
     Section(v2 and "Layout (Modern v2)" or "Layout")
     Info(v2 and "Bars start under a big round portrait and end round, like the Player frame. The portrait size follows the bar height."
         or "Portrait beside the bars. Modern v2 party frames come with the Modern v2 version (H3z0 Features > UI Look).", 34)
@@ -104,6 +129,7 @@ local function BuildPartyFramesTab(tabContent)
     Check("Show Level", "showLevel")
     Check("Show Leader Crown", "showLeader")
     Check("Fade Members Out Of Range", "rangeFade")
+    end
 
     Section("Colors")
     Check("Class Color Names", "classColorName")

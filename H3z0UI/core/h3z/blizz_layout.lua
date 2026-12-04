@@ -340,7 +340,9 @@ function BL.RegisterAll()
         if f.system == S.ActionBar then
             Register(lm, "h3zBar_" .. key, f, BAR_LABELS[name] or SystemName(f), GROUP_BARS, 1 + (f.systemIndex or order), false)
         elseif f.system == S.ChatFrame then
-            if f == _G.ChatFrame1 then
+            -- 0.28.8: with the new H3z0 UI chat, the core Layout Mode's own "Chat Frame"
+            -- handle moves and sizes the chat window; Blizzard's ChatFrame1 is hidden then
+            if f == _G.ChatFrame1 and not ns.H3z0UI_ChatV2 then
                 -- the chat handle of the core Layout Mode would move the frame a second way
                 if lm.UnregisterElement and lm._elements and lm._elements.chatFrame1 then
                     pcall(lm.UnregisterElement, lm, "chatFrame1")
@@ -356,7 +358,8 @@ function BL.RegisterAll()
                 })
                 pcall(EnforceCDMOff, f)
             end
-        elseif f.system == S.DamageMeter then
+        elseif f.system == S.DamageMeter and not (ns.H3z0UI_OwnMeterOn and ns.H3z0UI_OwnMeterOn()) then
+            -- (0.28.8: with H3z0 UI's own damage meter, its windows have their own Layout Mode handles)
             -- the meter is hidden out of combat (Blizzard's visibility setting): always list it.
             -- Its window is NOT shown from here: showing it (or asking it to update its shown
             -- state) ran Blizzard's damage meter code from H3z0 UI, and the values it saved
@@ -372,6 +375,7 @@ end
 -- extra damage meter windows (2, 3, ...): not Edit Mode frames, Blizzard keeps their
 -- place itself (user placed), so they are moved straight away
 RegisterMeterWindows = function(lm)
+    if ns.H3z0UI_OwnMeterOn and ns.H3z0UI_OwnMeterOn() then return end
     for i = 2, 10 do
         local win = _G["DamageMeterSessionWindow" .. i]
         local key = "h3zMeterWin" .. i

@@ -176,12 +176,31 @@ function TooltipProvider:InvalidateCache()
     cachedSettings = nil
 end
 
+-- A controller (ConsolePort or the game's own gamepad support) points at things with its own
+-- cursor, so the mouse is not over the thing that shows the tooltip.
+function TooltipProvider:IsGamepadActive()
+    if type(_G.ConsolePort) == "table" then return true end
+    local gp = _G.C_GamePad
+    if gp and gp.IsEnabled then
+        local ok, on = pcall(gp.IsEnabled)
+        if ok and on then return true end
+    end
+    return false
+end
+
+-- the slot buttons of the H3z0 character window are see-through on purpose (our icons are drawn under them)
+local function IsInsideOurCharacterWindow(owner)
+    local win = _G.H3z0UI_CharacterWindow
+    return win and IsFrameOrChildOf(owner, win) or false
+end
+
 local FADED_ALPHA_THRESHOLD = 0.5
 
 function TooltipProvider:IsOwnerFadedOut(owner)
     if not owner or not owner.GetEffectiveAlpha then return false end
     if owner.IsForbidden and owner:IsForbidden() then return false end
     if IsOPieFrame(owner) then return false end
+    if IsInsideOurCharacterWindow(owner) then return false end
     local ok, alpha = pcall(owner.GetEffectiveAlpha, owner)
     if not ok then return false end
     if Helpers.IsSecretValue(alpha) then

@@ -165,7 +165,183 @@ ProviderPanels:RegisterAfterLoad(function(ctx)
             local moduleW = GUI:CreateFormCheckbox(g0.frame, nil, "enabled", moduleProxy, nil,
                 { description = ns.L["H3z0UI's bag takeover. Mirrors the Bags row on the Module Addons page: enabling loads the module (live when possible), disabling hands bags back to Blizzard — a UI reload is prompted for a clean handoff. Everything below applies live while the module is enabled."] })
             g0.AddRow(row(g0.frame, ns.L["Enable Bags Module"], moduleW))
+            -- Bags Version: Modern (the default) or Legacy (H3z0 UI's earlier bags). Each has its own settings.
+            local versionProxy = setmetatable({}, {
+                __index = function(_, k) if k == "version" then return bags.version or "modern" end end,
+                __newindex = function(_, k, v)
+                    if k ~= "version" or v == (bags.version or "modern") then return end
+                    bags.version = v
+                    Refresh()
+                    ShowBagsReloadPrompt()
+                end,
+            })
+            local versionW = GUI:CreateFormDropdown(g0.frame, nil, {
+                { value = "modern", text = "Modern" },
+                { value = "legacy", text = "Legacy" },
+            }, "version", versionProxy, nil,
+                { description = "Modern: one window with sections, a grid, a list or your exact bag slots, search with tags, an item inspector and the bank beside your bags. Legacy: H3z0 UI's earlier bags. Each version keeps its own settings: this page and its tabs show the settings of the version in use. Reload after a change to see that version's tabs." })
+            g0.AddRow(row(g0.frame, "Bags Version", versionW))
             L.closeSection(g0)
+            -- another bag addon on this computer that is switched on
+            local BC = _G.H3z0UI_BagConflicts
+            local found = BC and BC.Found and BC.Found() or {}
+            if #found > 0 then
+                PlaceNote(L, content, "Other bag addon found: " .. table.concat(found, ", ") .. ". Only one set of bags should open: at login H3z0 UI asks which one to use, and turns the other one off.", 30)
+            end
+        end
+
+        -- Modern bags: their own settings, the Legacy ones are not shown
+        if (bags.version or "modern") == "modern" then
+            local SB = _G.H3z0UI_SB
+            local MB = SB and SB.Bags
+            local Bridge = ns.ModernBagsBridge
+            if not MB then
+                PlaceNote(L, content, "The Modern bags load with the Bags module: enable it above (and reload).", 30)
+                L.relayoutSections()
+                return content:GetHeight()
+            end
+            local function Changed(key)
+                if Bridge and Bridge.Changed then Bridge.Changed(key) end
+            end
+            -- a setting of the Modern bags, read and written through their own Get / Set
+            local opt = setmetatable({}, {
+                __index = function(_, k) return MB:Get(k) end,
+                __newindex = function(_, k, v) MB:Set(k, v) end,
+            })
+            local function Check(parent, key, desc, after)
+                return GUI:CreateFormCheckbox(parent, nil, key, opt, function() if after then after() end Changed(key) end, { description = desc })
+            end
+            local function Drop(parent, key, options, desc, after)
+                return GUI:CreateFormDropdown(parent, nil, options, key, opt, function() if after then after() end Changed(key) end, { description = desc })
+            end
+
+            if not page or page == "general" then
+                L.headerAt("Modern Bags")
+                local m1 = L.sectionAt()
+                m1.AddRow(
+                    row(m1.frame, "Show New Items in Their Own Section", Check(m1.frame, "newSection", "Recently looted items get a New section at the top.")),
+                    row(m1.frame, "Keep Items in Place While Open", Check(m1.frame, "holdWhileOpen", "Items keep their section until you close and reopen the bags or press Sort, so something you are about to sell can't jump to another section. New items still appear.")))
+                m1.AddRow(
+                    row(m1.frame, "Use the Game's Bank Window", Check(m1.frame, "blizzardBank", "Off: the Bank window opens beside your bags and the game's bank window stays out of sight. On: the game's bank window is shown instead. The Bank window also has a button for the game's bank for one visit.")),
+                    row(m1.frame, "Help Drops Land Where You Aim", Check(m1.frame, "dropFallback", "Exact slots view: if the game's own click leaves the dragged item in your hand, the item is put in the slot you dropped it on, then checked. If anything looks wrong this switches itself off for the session.", function()
+                        if MB:Get("dropFallback") and MB.DropReset then MB:DropReset() end
+                    end)))
+                m1.AddRow(
+                    row(m1.frame, "Item Level on Gear", Check(m1.frame, "itemLevel", "The item level in the corner of armour and weapons.")),
+                    row(m1.frame, "Dim Junk", Check(m1.frame, "junkDim", "Grey items are drawn darker.")))
+                m1.AddRow(
+                    row(m1.frame, "Mark Quest Items", Check(m1.frame, "questBorder", "Quest items get a gold border and a larger ! in the corner. An item that starts a quest gets a gold ! badge at the top left.")))
+                m1.AddRow(
+                    row(m1.frame, "Cooldown Numbers on Used Items", Check(m1.frame, "cdNumbers", "The swipe on an item you just used always shows; this adds the seconds left in the middle of it.")),
+                    row(m1.frame, "Your Other Characters' Counts on Tooltips", Check(m1.frame, "counts", "An Owned line on item tooltips: how many you and your other characters have, in bags and bank.")))
+                L.closeSection(m1)
+                PlaceNote(L, content, "Bag keys (B, the bag buttons) open these bags. The gear button on the window opens this page. /h3z0uibags opens them too, /h3z0uibags bank shows your bank as last seen.", 30)
+            end
+
+            if page == "m_layout" then
+                L.headerAt("Layout")
+                local m2 = L.sectionAt()
+                m2.AddRow(
+                    row(m2.frame, "View", Drop(m2.frame, "view", {
+                        { value = "slots", text = "Exact slots (real bag places, empty slots too)" },
+                        { value = "sections", text = "Sections" },
+                        { value = "grid", text = "Grid (packed, in bag order)" },
+                        { value = "list", text = "List" },
+                    }, "How the bags window lays your items out. The switch at the top of the window does the same.", function()
+                        local v = MB:Get("view")
+                        if MB.SetView then MB:SetView(v) end
+                    end)),
+                    row(m2.frame, "Sort Sections By", Drop(m2.frame, "sortBy", {
+                        { value = "quality", text = "Quality, then item level" },
+                        { value = "ilvl", text = "Item level" },
+                        { value = "name", text = "Name" },
+                        { value = "type", text = "Item type" },
+                    }, "The order of the items inside each section.")))
+                local tilesProxy = setmetatable({}, {
+                    __index = function(_, k) if k == "tiles" then return (MB.IsCompact and MB:IsCompact()) and "compact" or "comfortable" end end,
+                    __newindex = function(_, k, v) if k == "tiles" and MB.SetCompact then MB:SetCompact(v == "compact") end end,
+                })
+                m2.AddRow(
+                    row(m2.frame, "Tiles", GUI:CreateFormDropdown(m2.frame, nil, {
+                        { value = "comfortable", text = "Comfortable" },
+                        { value = "compact", text = "Compact (smaller, no filter row)" },
+                    }, "tiles", tilesProxy, function() Changed("compact") end, { description = "Smaller tiles and no filter row, for a narrow window." })),
+                    row(m2.frame, "List Rows", Drop(m2.frame, "listDensity", {
+                        { value = "comfortable", text = "Comfortable (two lines)" },
+                        { value = "compact", text = "Compact (one line)" },
+                    }, "The rows of the List view.")))
+                local widthProxy = setmetatable({}, {
+                    __index = function(_, k) if k == "cols" then return MB.WidthColumns and MB:WidthColumns("bags") or 2 end end,
+                    __newindex = function(_, k, v)
+                        if k ~= "cols" or not MB.CycleWidth then return end
+                        -- step the width until it has the columns asked for (it wraps round at the screen's limit)
+                        for _ = 1, 5 do
+                            if MB:WidthColumns("bags") == v then break end
+                            MB:CycleWidth()
+                        end
+                    end,
+                })
+                m2.AddRow(row(m2.frame, "Window Width (section columns)", GUI:CreateFormSlider(m2.frame, nil, 1, 4, 1, "cols", widthProxy, nil,
+                    { description = "How many section columns wide the bags and bank windows are. The corner grip of the window does the same." })))
+                L.closeSection(m2)
+            end
+
+            if page == "m_sections" then
+                L.headerAt("Sections Shown")
+                local m3 = L.sectionAt()
+                local hiddenProxy = setmetatable({}, {
+                    __index = function(_, id) return not (MB:Get("hidden") or {})[id] end,
+                    __newindex = function(_, id, v)
+                        local h = {}
+                        for k, x in pairs(MB:Get("hidden") or {}) do h[k] = x end
+                        h[id] = (not v) or nil
+                        MB:Set("hidden", h)
+                        Changed("hidden")
+                    end,
+                })
+                local pending
+                for _, sct in ipairs(MB.sections or {}) do
+                    local w = row(m3.frame, sct.label, GUI:CreateFormCheckbox(m3.frame, nil, sct.id, hiddenProxy, nil, {}))
+                    if pending then m3.AddRow(pending, w) pending = nil else pending = w end
+                end
+                if pending then m3.AddRow(pending) end
+                L.closeSection(m3)
+                L.headerAt("Search")
+                PlaceNote(L, content, "Words match names, item types and slots (potion, cloth, trinket). Tags: #upgrade #keep #protected #sell #junk #quest #new #gear #boe #bound #wish #alt. Numbers: ilvl>20, lvl<=40. Quality: q:rare. A leading - leaves things out. Everything you type must match.", 60)
+            end
+
+            if page == "m_look" then
+                L.headerAt("Look")
+                local SBset = SB.settings
+                local m4 = L.sectionAt()
+                local function Look() if SB.Blackout and SB.Blackout.Refresh then pcall(SB.Blackout.Refresh, SB.Blackout) end Changed("look") end
+                local lookProxy = setmetatable({}, {
+                    __index = function(_, k) if k == "windowLook" then return SBset.windowLook or "h3z0" end end,
+                    __newindex = function(_, k, v)
+                        if k ~= "windowLook" then return end
+                        SBset.windowLook = v
+                        if SB.Surface and SB.Surface.RefreshAll then SB.Surface.RefreshAll() end
+                    end,
+                })
+                m4.AddRow(row(m4.frame, "Window Background", GUI:CreateFormDropdown(m4.frame, nil, {
+                    { value = "h3z0", text = "H3z0 UI (like the options window)" },
+                    { value = "original", text = "Ink (the windows' own look)" },
+                }, "windowLook", lookProxy, nil,
+                    { description = "H3z0 UI: the options window's background in the bag and bank windows - a deep slate field with light from the top in your theme colour, a fine diamond pattern and a lit seam. Ink: the windows' own dark look." })))
+                if SBset.blackoutPx == nil then SBset.blackoutPx = 4 end
+                m4.AddRow(
+                    row(m4.frame, "Black Borders", GUI:CreateFormCheckbox(m4.frame, nil, "blackout", SBset, Look,
+                        { description = "A crisp black border round the bag windows, the item tiles and the inspector." })),
+                    row(m4.frame, "Border Thickness", GUI:CreateFormSlider(m4.frame, nil, 1, 8, 1, "blackoutPx", SBset, Look,
+                        { description = "In screen pixels." })))
+                m4.AddRow(
+                    row(m4.frame, "Lock the Windows", GUI:CreateFormCheckbox(m4.frame, nil, "lockFrames", SBset, nil,
+                        { description = "The bags and bank windows can't be dragged (hold Alt to move them anyway). The lock button on the window does the same for one window." })))
+                L.closeSection(m4)
+            end
+
+            L.relayoutSections()
+            return content:GetHeight()
         end
 
         if not page or page == "general" then
@@ -187,6 +363,7 @@ ProviderPanels:RegisterAfterLoad(function(ctx)
                 { value = "flat", text = ns.L["Flat Grid"] },
                 { value = "categories", text = ns.L["Categories"] },
                 { value = "inventory", text = "Inventory (sidebar, pinned, categories)" },
+                { value = "list", text = "List (name and count beside each item)" },
             }, "layoutMode", bags.appearance, Refresh,
                 { description = ns.L["Bag window layout. Flat Grid mirrors your real bag slots; Categories groups items under headers (Equipment, Consumables, Trade Goods, ... Junk last; new loot lands in Recent) and hides empty slots — the free count stays in the footer."] })
             local reagentW = GUI:CreateFormDropdown(s1.frame, nil, {

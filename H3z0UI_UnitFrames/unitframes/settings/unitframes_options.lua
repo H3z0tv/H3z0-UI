@@ -466,6 +466,16 @@ local function CreateUnitFramesPage(parent)
         end)
         y = y - FORM_ROW
 
+        -- Modern v4: the portrait and your shapeshift forms (player)
+        if unitKey == "player" then
+            local F = ns.H3z0UI_FeaturesOptions
+            if F and F.BuildSlabPlayer then
+                local ok, used = pcall(F.BuildSlabPlayer, tabContent, y)
+                if ok and type(used) == "number" then y = y - used - 6
+                elseif not ok and geterrorhandler then geterrorhandler()(used) end
+            end
+        end
+
         -- Enable checkbox (requires reload)
         local displayNames = {targettarget = "Target of Target"}
         local frameName = displayNames[unitKey] or unitKey:gsub("^%l", string.upper)
@@ -517,6 +527,30 @@ local function CreateUnitFramesPage(parent)
             local fadeHurt = GUI:CreateFormCheckbox(tabContent, "Show When Not at Full Health", "showWhenHurt", visSettings)
             fadeHurt:SetPoint("TOPLEFT", PAD, y)
             fadeHurt:SetPoint("RIGHT", tabContent, "RIGHT", -PAD, 0)
+            y = y - FORM_ROW
+        end
+
+        -- INDICATORS section (faction crest, pings)
+        local XI = ns.UnitFrameExtraIndicators
+        local xiSettings = XI and XI.GetSettings(unitKey)
+        if xiSettings then
+            local function RefreshXI() if XI.RefreshAll then XI.RefreshAll() end end
+            local xiHeader = GUI:CreateSectionHeader(tabContent, "Indicators")
+            xiHeader:SetPoint("TOPLEFT", PAD, y)
+            y = y - xiHeader.gap
+            local fac = GUI:CreateFormCheckbox(tabContent, "Faction Icon on Players (Alliance / Horde)", "faction", xiSettings, RefreshXI)
+            fac:SetPoint("TOPLEFT", PAD, y)
+            fac:SetPoint("RIGHT", tabContent, "RIGHT", -PAD, 0)
+            y = y - FORM_ROW
+            if not (ns.Client and ns.Client.isLegacy) and (unitKey == "target" or unitKey == "focus") then
+                local ping = GUI:CreateFormCheckbox(tabContent, "Show Pings Placed on This Unit", "ping", xiSettings, RefreshXI)
+                ping:SetPoint("TOPLEFT", PAD, y)
+                ping:SetPoint("RIGHT", tabContent, "RIGHT", -PAD, 0)
+                y = y - FORM_ROW
+            end
+            local xiSize = GUI:CreateFormSlider(tabContent, "Indicator Size", 14, 40, 1, "size", xiSettings, RefreshXI)
+            xiSize:SetPoint("TOPLEFT", PAD, y)
+            xiSize:SetPoint("RIGHT", tabContent, "RIGHT", -PAD, 0)
             y = y - FORM_ROW
         end
 

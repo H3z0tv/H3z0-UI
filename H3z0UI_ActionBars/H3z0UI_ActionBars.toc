@@ -2,7 +2,7 @@
 ## Title: |cFF30D1FFH3z0 UI|r Action Bars
 ## Notes: H3z0 UI module. Requires the H3z0 UI core addon.
 ## Author: H3z0
-## Version: 0.28.5
+## Version: 0.30.0
 ## Category: User Interface
 ## Group: H3z0UI
 ## Dependencies: H3z0UI
@@ -37,3 +37,20 @@ actionbars\h3z_import.lua
 actionbars\buffborders.lua
 actionbars\totems.lua
 actionbars\raidmarkers.lua
+
+# == Modern bars (H3z0 UI's Action Bars > General > Action Bars Version) ==
+..\H3z0UI\modern\core.lua
+..\H3z0UI\modern\lib\Util.lua
+..\H3z0UI\modern\lib\Secret.lua
+..\H3z0UI\modern\lib\UI.lua
+..\H3z0UI\modern\lib\Kit.lua
+..\H3z0UI\modern\lib\Tip.lua
+..\H3z0UI\modern\lib\Design.lua
+..\H3z0UI\modern\lib\Light.lua
+..\H3z0UI\modern\lib\Blackout.lua
+..\H3z0UI\modern\lib\BlackoutInk.lua
+..\H3z0UI\modern\lib\Surface.lua
+modern\gate.lua
+modern\Bars.lua
+modern\BarsEditMode.lua
+modern\bridge.lua

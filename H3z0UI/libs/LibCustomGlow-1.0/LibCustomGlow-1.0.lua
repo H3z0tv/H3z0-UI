@@ -583,8 +583,16 @@ end
 local function bgUpdate(self, elapsed)
     AnimateTexCoords(self.ants, 256, 256, 48, 48, 22, elapsed, self.throttle);
     local cooldown = self:GetParent().cooldown;
-    local duration = cooldown and cooldown:IsShown() and cooldown:GetCooldownDuration()
-    if((not issecretvalue or not issecretvalue(duration)) and duration and duration > 3000) then
+    -- H3z0 UI (Midnight): the cooldown's shown state and duration can be secret values; nothing secret is tested
+    local duration
+    if cooldown then
+        local okS, shown = pcall(cooldown.IsShown, cooldown)
+        if okS and not (issecretvalue and issecretvalue(shown)) and shown then
+            local okD, d = pcall(cooldown.GetCooldownDuration, cooldown)
+            if okD and not (issecretvalue and issecretvalue(d)) and type(d) == "number" then duration = d end
+        end
+    end
+    if(duration and duration > 3000) then
         self:SetAlpha(0.5);
     else
         self:SetAlpha(1.0);

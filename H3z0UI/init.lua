@@ -99,6 +99,9 @@ local PULL_COMMAND_OWNERS = {
 }
 
 H3z0UI.versionString = C_AddOns.GetAddOnMetadata("H3z0UI", "Version") or "2.00"
+-- 0.28.8: the build of this version (## X-Build in the toc), shown next to the version
+H3z0UI.buildString = C_AddOns.GetAddOnMetadata("H3z0UI", "X-Build") or ""
+H3z0UI.versionLabel = H3z0UI.versionString .. ((H3z0UI.buildString ~= "") and (" build " .. H3z0UI.buildString) or "")
 
 local function IsAddonLoaded(addonName)
     if C_AddOns and C_AddOns.IsAddOnLoaded then
@@ -282,6 +285,13 @@ end
 
 function H3z0UI:SlashCommandOpen(input)
     local isUISmokeCommand = input and input:match("^uitest")
+
+    -- what is under the mouse (whatis.lua), here too so it works on its own
+    local key = type(input) == "string" and input:lower():gsub("%s+", "") or ""
+    if (key == "whatis" or key == "whatishere" or key == "what") and _G.H3z0UI_WhatIsUnderMouse then
+        _G.H3z0UI_WhatIsUnderMouse()
+        return
+    end
 
     if input == "client" and ns.Client then
         print(("H3z0UI: %s %s (build %s, interface %s)"):format(
@@ -781,7 +791,7 @@ local GameTooltip = GameTooltip
 function H3z0UI_CompartmentOnEnter(self, button)
     GameTooltip:ClearLines()
     GameTooltip:SetOwner(type(self) ~= "string" and self or button, "ANCHOR_LEFT")
-    GameTooltip:AddLine("H3z0UI v" .. H3z0UI.versionString)
+    GameTooltip:AddLine("H3z0 UI v" .. (H3z0UI.versionLabel or H3z0UI.versionString))
     GameTooltip:AddLine(ns.L["Left Click: Open Options"])
     GameTooltip:Show()
 end

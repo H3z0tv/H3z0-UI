@@ -759,11 +759,35 @@ function GUI:ApplyGeneratedSearchCache(cache, schema)
         if IsAvailable(entry) then self:RegisterStaticNavigationEntry(entry) end
     end
     for _, entry in ipairs(RehydrateSearchRows(cache.settings, order.settings)) do
-        if IsAvailable(entry) then self:RegisterStaticSettingEntry(entry) end
+        if IsAvailable(entry) then
+            self:RerouteMovedSearchEntry(entry)
+            self:RegisterStaticSettingEntry(entry)
+        end
     end
 
     self._generatedSearchCacheVersion = cache.version
     return true
+end
+
+-- 0.30.0: settings that moved to another page since the search list was made
+GUI.MovedSearchSettings = {
+    ["profile.general"] = {
+        autoAcceptQuest = { tileId = "h3z_quests", subPageIndex = 3, tabName = "Quests", subTabName = "Quest Automation", sectionName = "Quest Automation" },
+        autoTurnInQuest = { tileId = "h3z_quests", subPageIndex = 3, tabName = "Quests", subTabName = "Quest Automation", sectionName = "Quest Automation" },
+        autoSelectGossip = { tileId = "h3z_quests", subPageIndex = 3, tabName = "Quests", subTabName = "Quest Automation", sectionName = "Quest Automation" },
+        questHoldShift = { tileId = "h3z_quests", subPageIndex = 3, tabName = "Quests", subTabName = "Quest Automation", sectionName = "Quest Automation" },
+    },
+}
+
+function GUI:RerouteMovedSearchEntry(entry)
+    local wd = type(entry) == "table" and entry.widgetDescriptor
+    if type(wd) ~= "table" then return end
+    local byPath = self.MovedSearchSettings[wd.dbPath or ""]
+    local to = byPath and byPath[wd.dbKey or ""]
+    if not to then return end
+    entry.tileId, entry.subPageIndex = to.tileId, to.subPageIndex
+    entry.tabName, entry.subTabName, entry.sectionName = to.tabName, to.subTabName, to.sectionName
+    entry.tabIndex, entry.subTabIndex, entry.featureId, entry.providerKey = nil, nil, nil, nil
 end
 
 function GUI:HasGeneratedSearchCache()
@@ -1586,8 +1610,18 @@ end
 local FONT_PATH = LSM:Fetch("font", "H3z0UI") or [[Interface\AddOns\H3z0UI\assets\H3z0UI.ttf]]
 GUI.FONT_PATH = FONT_PATH
 
+-- 0.30.0: the options window has its own font (Inter by default); "Game font" uses the UI's font
+local function OptionsFontPath()
+    local core = H3z0UI and H3z0UI.H3z0UICore
+    local general = core and core.db and core.db.profile and core.db.profile.general
+    local name = general and general.optionsFont
+    if name == nil then name = "Inter" end
+    if name == "game" or name == "" then return nil end
+    return LSM and LSM:Fetch("font", name, true) or nil
+end
+
 local function GetFontPath()
-    FONT_PATH = (GameFontNormal and select(1, GameFontNormal:GetFont())) or FONT_PATH
+    FONT_PATH = OptionsFontPath() or (GameFontNormal and select(1, GameFontNormal:GetFont())) or FONT_PATH
     GUI.FONT_PATH = FONT_PATH
     return FONT_PATH
 end
@@ -2004,8 +2038,19 @@ function GUI:ShowConfirmation(options)
         if options.onAccept then options.onAccept() end
         if hideAfterAccept and confirmDialog._options == options then confirmDialog:Hide() end
     end)
-    if options.reload and H3z0UI.BindReloadButton then
-        H3z0UI:BindReloadButton(confirmDialog.acceptBtn)
+    local secureLayer
+    if options.reload and ns.ReloadNeedsClick and ns.ReloadNeedsClick() and H3z0UI.AttachSecureReload then
+        -- the game only reloads from the player's own click here: a secure /reload layer does it
+        secureLayer = H3z0UI:AttachSecureReload(confirmDialog.acceptBtn, function()
+            if options.onAccept then options.onAccept() end
+            if confirmDialog._options == options then confirmDialog:Hide() end
+        end)
+    end
+    if not secureLayer then
+        if H3z0UI.DetachSecureReload then H3z0UI:DetachSecureReload(confirmDialog.acceptBtn) end
+        if options.reload and H3z0UI.BindReloadButton then
+            H3z0UI:BindReloadButton(confirmDialog.acceptBtn)
+        end
     end
 
     confirmDialog.cancelBtn:SetScript("OnClick", function()
@@ -2053,11 +2098,20 @@ function GUI:CreateSectionHeader(parent, text)
     local header = container:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     SetFont(header, 13, "", C.sectionHeader)
     header:SetText(text or "Section")
-    header:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -topMargin)
+    -- 0.30.0: same look as the newer pages (accent dot, accent title, thin line)
+    local dot = container:CreateTexture(nil, "OVERLAY")
+    dot:SetSize(5, 5)
+    dot:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 1)
+    dot:SetPoint("TOPLEFT", container, "TOPLEFT", 2, -topMargin - 5)
+    header:SetPoint("TOPLEFT", container, "TOPLEFT", 14, -topMargin)
+    header:SetTextColor(C.accent[1], C.accent[2], C.accent[3], 1)
+    container._h3z0uiDot = dot
 
     container.text = header
     container.parent = parent
     container.gap = isFirstElement and 34 or 46
+    container._h3z0uiTopMargin = topMargin
+    if GUI.TrackOldSectionHeader then GUI:TrackOldSectionHeader(parent, container) end
 
     container.SetText = function(self, newText)
         header:SetText(newText)
@@ -2070,10 +2124,10 @@ function GUI:CreateSectionHeader(parent, text)
             originalSetPoint(self, "RIGHT", parent, "RIGHT", -10, 0)
             if not container.underline then
                 local underline = container:CreateTexture(nil, "ARTWORK")
-                underline:SetHeight(2)
-                underline:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -2)
+                underline:SetHeight(1)
+                underline:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -topMargin - 17)
                 underline:SetPoint("RIGHT", container, "RIGHT", 0, 0)
-                underline:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.6)
+                underline:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.3)
                 container.underline = underline
             end
 
@@ -2084,6 +2138,163 @@ function GUI:CreateSectionHeader(parent, text)
     end
 
     return container
+end
+
+---------------------------------------------------------------------------
+-- 0.30.0: cards for the older pages
+-- Pages that place their settings in one long list under section headers
+-- get the same rounded cards as the newer pages: one card behind each
+-- section, from under its header down to the next header. The cards are
+-- measured from the page itself while it is open, so rows that show, hide
+-- or fold keep their card the right size. Nothing on the page is moved.
+---------------------------------------------------------------------------
+local function InOptionsWindow(f)
+    local main = GUI.MainFrame
+    for _ = 1, 30 do
+        if not f then return false end
+        if f == main then return true end
+        f = f.GetParent and f:GetParent()
+    end
+    return false
+end
+
+local function InsideCard(f)
+    for _ = 1, 4 do
+        if not f then return false end
+        if f._h3z0uiCardGroup then return true end
+        f = f.GetParent and f:GetParent()
+    end
+    return false
+end
+
+local function MakeAutoCard(parent)
+    local card = CreateFrame("Frame", nil, parent)
+    -- one level under the page, so text drawn on the page itself stays on top
+    card:SetFrameLevel(math.max(0, parent:GetFrameLevel() - 1))
+    card._h3z0uiAutoCard = true
+    local surface = C.bgElevated or C.bgLight or { 0.12, 0.15, 0.18 }
+    local border = C.border or { 1, 1, 1 }
+    if ns.UIKit and ns.UIKit.CreateRoundedSurface then
+        ns.UIKit.CreateRoundedSurface(card, {
+            radius = 8,
+            bgColor = { surface[1], surface[2], surface[3], 0.8 },
+            borderColor = { border[1], border[2], border[3], 0.45 },
+        })
+    else
+        local fill = card:CreateTexture(nil, "BACKGROUND")
+        fill:SetAllPoints(card)
+        fill:SetColorTexture(surface[1], surface[2], surface[3], 0.8)
+    end
+    return card
+end
+
+-- lowest point of anything on the page that sits under the given header
+local function LowestUnder(parent, header)
+    local top = header:GetTop()
+    local low
+    local function Consider(o)
+        if o == header or o._h3z0uiAutoCard or o._h3z0uiAutoCardTicker then return end
+        if not (o.IsShown and o:IsShown()) then return end
+        local t, b = o:GetTop(), o:GetBottom()
+        if t and b and t <= top + 1 and (t - b) > 0.5 then
+            if not low or b < low then low = b end
+        end
+    end
+    for _, c in ipairs({ parent:GetChildren() }) do Consider(c) end
+    for _, r in ipairs({ parent:GetRegions() }) do Consider(r) end
+    return low
+end
+
+function GUI:LayoutAutoCards(parent)
+    if parent._h3z0uiAutoCardsOff or not parent:IsVisible() then return end
+    local list = parent._h3z0uiOldHeaders
+    local ptop, pleft = parent:GetTop(), parent:GetLeft()
+    if not (list and ptop and pleft) then return end
+    local cards = parent._h3z0uiAutoCards or {}
+    parent._h3z0uiAutoCards = cards
+    local function Off()
+        parent._h3z0uiAutoCardsOff = true
+        for _, c in ipairs(cards) do c:Hide() end
+    end
+    if not InOptionsWindow(parent) or InsideCard(parent) then return Off() end
+    for _, c in ipairs({ parent:GetChildren() }) do
+        if c._h3z0uiCardGroup then return Off() end
+    end
+    local shown = {}
+    for _, h in ipairs(list) do
+        if h:IsShown() and h:GetTop() and h:GetLeft() then shown[#shown + 1] = h end
+    end
+    table.sort(shown, function(a, b) return a:GetTop() > b:GetTop() end)
+    -- nothing moved since the last look (same page height, same headers in the same places): the
+    -- cards stay as they are, so the page is not laid out again for nothing
+    local sig = { math.floor((parent:GetHeight() or 0) + 0.5), math.floor((parent:GetWidth() or 0) + 0.5) }
+    for _, h in ipairs(shown) do sig[#sig + 1] = math.floor(h:GetTop() - ptop + 0.5) end
+    sig = table.concat(sig, ":")
+    if parent._h3z0uiAutoCardSig == sig then return end
+    parent._h3z0uiAutoCardSig = sig
+    -- one column only: headers side by side are left as they are
+    local left = shown[1] and shown[1]:GetLeft()
+    for _, h in ipairs(shown) do
+        if math.abs(h:GetLeft() - left) > 3 then return Off() end
+    end
+    local used = 0
+    for i, h in ipairs(shown) do
+        local topY = (h:GetTop() - ptop) - ((h._h3z0uiTopMargin or 12) + 21)
+        local bottom
+        if shown[i + 1] then
+            bottom = shown[i + 1]:GetTop() - 2
+        else
+            local low = LowestUnder(parent, h)
+            bottom = low and (low - 8)
+        end
+        if bottom then
+            local height = (ptop + topY) - bottom
+            if height >= 14 then
+                used = used + 1
+                local card = cards[used]
+                if not card then
+                    card = MakeAutoCard(parent)
+                    cards[used] = card
+                    if GUI.MotionFadeIn then GUI:MotionFadeIn(card, 0.22, "h3z-autocard") end
+                end
+                card:ClearAllPoints()
+                card:SetPoint("TOPLEFT", parent, "TOPLEFT", (h:GetLeft() - pleft) - 6, topY)
+                card:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -4, topY)
+                card:SetHeight(height)
+                card:Show()
+            end
+        end
+    end
+    for i = used + 1, #cards do cards[i]:Hide() end
+end
+
+function GUI:TrackOldSectionHeader(parent, header)
+    if not parent or parent._h3z0uiAutoCardsOff then return end
+    local list = parent._h3z0uiOldHeaders
+    if not list then
+        list = {}
+        parent._h3z0uiOldHeaders = list
+        -- a small helper that measures the page while it is open (twice a second)
+        local ticker = CreateFrame("Frame", nil, parent)
+        ticker:SetSize(1, 1)
+        ticker:SetPoint("TOPLEFT")
+        ticker._h3z0uiAutoCardTicker = true
+        -- first look right away; when the page comes back it is looked at a moment after the
+        -- change of tab (the cards are still in place from before), then once a second
+        local wait = 1
+        ticker:SetScript("OnUpdate", function(self, el)
+            wait = wait + el
+            if wait < 1 then return end
+            wait = 0
+            if parent._h3z0uiAutoCardsOff then self:SetScript("OnUpdate", nil) return end
+            GUI:LayoutAutoCards(parent)
+        end)
+        ticker:SetScript("OnShow", function() wait = parent._h3z0uiAutoCardSig and 0.7 or 1 end)
+        if parent.HookScript then
+            parent:HookScript("OnSizeChanged", function() if wait < 0.85 then wait = 0.85 end end)
+        end
+    end
+    list[#list + 1] = header
 end
 
 function GUI:CreateAccentCheckbox(parent, options)
@@ -2238,6 +2449,9 @@ local function GetSharedDropdownMenu()
     menu:SetFrameStrata("TOOLTIP")
     menu:SetClipsChildren(true)
     menu:Hide()
+    menu:HookScript("OnShow", function(self)
+        if GUI.MotionFadeIn then GUI:MotionFadeIn(self, 0.12, "h3z-menu") end
+    end)
 
     local scrollFrame, scrollContent, scrollBar, updateThumb = CreateDropdownScrollBody(menu)
     menu.scrollFrame = scrollFrame
@@ -2472,13 +2686,21 @@ local function ApplyToggleProgress(t, p, isHovered)
     p = math.max(0, math.min(1, p or 0))
     local hoverBoost = isHovered and 0.06 or 0
     local off, on = C.toggleOff, C.accent
-    t.track:SetColorTexture(
-        Lerp(off[1], on[1], p), Lerp(off[2], on[2], p), Lerp(off[3], on[3], p),
-        math.min(1, Lerp(off[4] or 1, on[4] or 1, p) + hoverBoost))
+    local r, g, b = Lerp(off[1], on[1], p), Lerp(off[2], on[2], p), Lerp(off[3], on[3], p)
+    local a = math.min(1, Lerp(off[4] or 1, on[4] or 1, p) + hoverBoost)
+    -- 0.30.0: an "on" switch fills with a soft two-colour gradient (theme colour to its light shade)
+    local light = C.accentLight or on
+    local r2, g2, b2 = Lerp(r, light[1], p * 0.7), Lerp(g, light[2], p * 0.7), Lerp(b, light[3], p * 0.7)
+    if t.track.SetGradient and CreateColor then
+        t.track:SetColorTexture(1, 1, 1, 1)
+        t.track:SetGradient("HORIZONTAL", CreateColor(r, g, b, a), CreateColor(r2, g2, b2, a))
+    else
+        t.track:SetColorTexture(r, g, b, a)
+    end
     local width = (t.GetWidth and t:GetWidth()) or 0
-    if not width or width <= 0 then width = 26 end
-    local knobW = (t.knob.GetWidth and t.knob:GetWidth()) or 10
-    if not knobW or knobW <= 0 then knobW = 10 end
+    if not width or width <= 0 then width = 32 end
+    local knobW = (t.knob.GetWidth and t.knob:GetWidth()) or 13
+    if not knobW or knobW <= 0 then knobW = 13 end
     local x = Lerp(PILL_KNOB_PAD, width - PILL_KNOB_PAD - knobW, p)
     t.knob:ClearAllPoints()
     t.knob:SetPoint("LEFT", t, "LEFT", x, 0)
@@ -2503,16 +2725,16 @@ local function BuildPillToggle(parent, label, dbKey, dbTable, onChange, registry
         text:SetNonSpaceWrap(true)
         text:SetJustifyH("LEFT")
     else
-        container:SetSize(26, 14)
+        container:SetSize(32, 17)
     end
 
     local toggle = CreateFrame("Button", nil, container)
-    toggle:SetSize(26, 14)
+    toggle:SetSize(32, 17)
     local function PlaceToggle()
         toggle:ClearAllPoints()
         local width = container:GetWidth()
         if label and width >= 640 then
-            toggle:SetPoint("LEFT", container, "LEFT", (width - 44) / 2 - 26, 0)
+            toggle:SetPoint("LEFT", container, "LEFT", (width - 44) / 2 - 32, 0)
         else
             toggle:SetPoint(togglePoint, container, togglePoint, 0, 0)
         end
@@ -2535,7 +2757,7 @@ local function BuildPillToggle(parent, label, dbKey, dbTable, onChange, registry
     toggle._trackMask = trackMask
 
     local knob = toggle:CreateTexture(nil, "OVERLAY")
-    knob:SetSize(10, 10)
+    knob:SetSize(13, 13)
     knob:SetColorTexture(C.toggleThumb[1], C.toggleThumb[2], C.toggleThumb[3], C.toggleThumb[4])
     knob:ClearAllPoints()
     knob:SetPoint("LEFT", toggle, "LEFT", 2, 0)
@@ -2631,9 +2853,9 @@ local function BuildPillToggle(parent, label, dbKey, dbTable, onChange, registry
     if ns.UIKit and ns.UIKit.RegisterScaleRefresh then
         local scaleKey = invert and "formToggleInvertedScale" or "formToggleScale"
         ns.UIKit.RegisterScaleRefresh(toggle, scaleKey, function()
-            toggle:SetSize(26, 14)
+            toggle:SetSize(32, 17)
             PlaceToggle()
-            knob:SetSize(10, 10)
+            knob:SetSize(13, 13)
             UpdateVisual(GetValue(), true)
         end)
     end
@@ -3091,8 +3313,8 @@ function GUI:CreateFormSlider(parent, label, min, max, step, dbKey, dbTable, onC
     end
 
     local SLIDER_TRACK_WIDTH = (options and options.width) or 120
-    local SLIDER_TRACK_HEIGHT = 4
-    local SLIDER_THUMB_SIZE = 14
+    local SLIDER_TRACK_HEIGHT = 6
+    local SLIDER_THUMB_SIZE = 15
 
     local slider = CreateFrame("Slider", nil, container)
     slider:SetSize(SLIDER_TRACK_WIDTH, SLIDER_TRACK_HEIGHT)
@@ -3112,6 +3334,18 @@ function GUI:CreateFormSlider(parent, label, min, max, step, dbKey, dbTable, onC
     trackFill:SetWidth(1)
     trackFill:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], C.accent[4])
     slider.fill = trackFill
+    -- 0.30.0: a thicker track, the filled part a two-colour gradient
+    do
+        local function PaintFill()
+            local a1, a2 = C.accent, C.accentLight or C.accent
+            if trackFill.SetGradient and CreateColor then
+                trackFill:SetColorTexture(1, 1, 1, 1)
+                trackFill:SetGradient("HORIZONTAL", CreateColor(a1[1], a1[2], a1[3], 1), CreateColor(a2[1], a2[2], a2[3], 1))
+            end
+        end
+        PaintFill()
+        slider._paintFill = PaintFill
+    end
 
     local thumb = slider:CreateTexture(nil, "OVERLAY")
     thumb:SetSize(SLIDER_THUMB_SIZE, SLIDER_THUMB_SIZE)
@@ -3504,14 +3738,14 @@ function GUI:CreateFormDropdown(parent, label, options, dbKey, dbTable, onChange
     end
 
     local dropdown = CreateFrame("Button", nil, container, useUIKitBorders and nil or "BackdropTemplate")
-    dropdown:SetHeight(22)
+    dropdown:SetHeight(24)
     dropdown:SetPoint("LEFT", container, "LEFT", dropdownLeftOffset, 0)
     dropdown:SetPoint("RIGHT", container, "RIGHT", 0, 0)
     local rounded
     if UIKit and UIKit.CreateRoundedSurface then
         rounded = UIKit.CreateRoundedSurface(dropdown, {
-            radius = 5, bgColor = { C.bgContent[1], C.bgContent[2], C.bgContent[3], 0.06 },
-            borderColor = { 1, 1, 1, 0.2 },
+            radius = 7, bgColor = { 1, 1, 1, 0.045 },
+            borderColor = { 1, 1, 1, 0.14 },
         })
         dropdown.bg = rounded.background
     elseif useUIKitBorders then
@@ -3541,17 +3775,18 @@ function GUI:CreateFormDropdown(parent, label, options, dbKey, dbTable, onChange
     dropdown.chevron = chevron
 
     dropdown.selected = dropdown:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-    SetFont(dropdown.selected, 10, "", C.text)
+    SetFont(dropdown.selected, 11, "", C.text)
     dropdown.selected:SetPoint("LEFT", dropdown, "LEFT", 8, 0)
     dropdown.selected:SetPoint("RIGHT", chevron, "LEFT", -4, 0)
     dropdown.selected:SetJustifyH("LEFT")
     dropdown.selected:SetWordWrap(false)
 
+    -- 0.30.0: the border lights up in the theme colour under the mouse
     dropdown:SetScript("OnEnter", function(self)
-        SetDropdownBorderColor(1, 1, 1, 0.35)
+        SetDropdownBorderColor(C.accent[1], C.accent[2], C.accent[3], 0.75)
     end)
     dropdown:SetScript("OnLeave", function(self)
-        SetDropdownBorderColor(1, 1, 1, 0.2)
+        SetDropdownBorderColor(1, 1, 1, 0.14)
     end)
 
     container.dropdown = dropdown
@@ -5474,15 +5709,18 @@ function GUI:CreateMainFrame()
 
     local version = frame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     SetFont(version, 11, "", C.accentLight)
-    local versionText = (H3z0UI and H3z0UI.versionString) or C_AddOns.GetAddOnMetadata("H3z0UI", "Version") or "1.0.0-alpha1"
+    local versionText = (H3z0UI and (H3z0UI.versionLabel or H3z0UI.versionString)) or C_AddOns.GetAddOnMetadata("H3z0UI", "Version") or "1.0.0-alpha1"
     version:SetText("v" .. versionText)
     version:SetPoint("TOPRIGHT", -40, -10)
+    -- the version and build are shown at the bottom of the sidebar; not up here as well
+    version:Hide()
 
     local thumb
 
     local accentSwatch = CreateFrame("Button", nil, titleBar)
     accentSwatch:SetSize(14, 14)
     accentSwatch:SetPoint("TOPLEFT", titleBar, "TOPLEFT", SIDEBAR_W + 14, -8)
+    frame._accentSwatch, frame._titleBar, frame._titleText = accentSwatch, titleBar, title
     accentSwatch._bg = UIKit.CreateBackground(accentSwatch, C.accent[1], C.accent[2], C.accent[3], 1)
     UIKit.CreateBorderLines(accentSwatch)
     UIKit.UpdateBorderLines(accentSwatch, 1, 0.4, 0.4, 0.4, 1)
@@ -6073,6 +6311,9 @@ function GUI:CreateMainFrame()
     end, "ghost")
     reloadBtn:SetPoint("LEFT", footer, "LEFT", 18, 0)
     if H3z0UI and H3z0UI.BindReloadButton then H3z0UI:BindReloadButton(reloadBtn) end
+    if H3z0UI and H3z0UI.AttachSecureReload and ns.ReloadNeedsClick and ns.ReloadNeedsClick() then
+        H3z0UI:AttachSecureReload(reloadBtn)
+    end
     frame._footerReloadBtn = reloadBtn
 
     local closeBtn = GUI:CreateButton(footer, ns.L["Close"], 90, 22, function() frame:Hide() end, "ghost")
@@ -6115,7 +6356,8 @@ function GUI:CreateMainFrame()
         local ver = sidebar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
         SetFont(ver, 9, "", C.textMuted)
         ver:SetPoint("BOTTOMLEFT", sidebar, "BOTTOMLEFT", 14, 7)
-        ver:SetText("v" .. versionText .. (_G.H3z0UI_BuildNumber and (" build " .. _G.H3z0UI_BuildNumber) or ""))
+        -- versionText already has the build (## X-Build in the toc)
+        ver:SetText("v" .. versionText)
         frame._sidebarVersion = ver
     end
 
@@ -6681,7 +6923,7 @@ function GUI:AddFeatureTile(frame, config)
 
     tile.text = tile:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     do
-        local curFont = tile.text:GetFont()
+        local curFont = GetFontPath() or tile.text:GetFont()
         if Helpers and Helpers.ApplyFontWithFallback then
             Helpers.ApplyFontWithFallback(tile.text, curFont, 11, "")
         else
@@ -6899,6 +7141,43 @@ function GUI:BuildTilePage(frame, tile, initialSubPageIndex)
         title:ClearAllPoints()
         titleY = 9
         title:SetPoint("LEFT", header, "LEFT", 0, titleY)
+    end
+
+    -- 0.30.0: the page's group in the theme colour next to the title, and a two-colour line under the header
+    do
+        local groupName
+        for _, def in ipairs(GUI.SidebarGroups or {}) do
+            for _, id in ipairs(def[2]) do
+                if id == tile.id then groupName = def[1] break end
+            end
+            if groupName then break end
+        end
+        if groupName and groupName ~= tile.config.name then
+            local tag = header:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            ns.Helpers.ApplyFontWithFallback(tag, fpath or select(1, tag:GetFont()), 12, "")
+            tag:SetTextColor(C.accent[1], C.accent[2], C.accent[3], 1)
+            tag:SetText(groupName)
+            local function PlaceTag()
+                local w = title:GetStringWidth() or 0
+                tag:ClearAllPoints()
+                tag:SetPoint("BOTTOMLEFT", header, "LEFT", w + 12, titleY - 9)
+            end
+            PlaceTag()
+            header:HookScript("OnShow", PlaceTag)
+            tile._groupTag = tag
+        end
+        local line = header:CreateTexture(nil, "ARTWORK")
+        line:SetTexture("Interface\\Buttons\\WHITE8x8")
+        line:SetHeight(1)
+        line:SetPoint("BOTTOMLEFT", header, "BOTTOMLEFT", 0, -8)
+        line:SetPoint("BOTTOMRIGHT", header, "BOTTOMRIGHT", 0, -8)
+        if line.SetGradient and CreateColor then
+            local a1, a2 = C.accent, C.accentLight or C.accent
+            line:SetGradient("HORIZONTAL", CreateColor(a1[1], a1[2], a1[3], 0.8), CreateColor(a2[1], a2[2], a2[3], 0))
+        else
+            line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.5)
+        end
+        tile._headerLine = line
     end
 
     local pins = ns.Settings and ns.Settings.Pins

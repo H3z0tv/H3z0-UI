@@ -128,7 +128,7 @@ local function BuildCombatModeTab(tabContent)
     toggleBtn:SetPoint("TOPLEFT", PADDING, y)
     y = y - 36
 
-    local reloadBtn = GUI:CreateButton(tabContent, "Reload UI", 220, 28, function() ReloadUI() end)
+    local reloadBtn = GUI:CreateButton(tabContent, "Reload UI", 220, 28, function() H3z0UI_ReloadUI() end)
     reloadBtn:SetPoint("TOPLEFT", PADDING, y)
     y = y - 44
 

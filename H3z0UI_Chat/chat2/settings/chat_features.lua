@@ -1,0 +1,127 @@
+local _, ns = ...
+
+local Settings = ns.Settings
+local ProviderFeatures = Settings and Settings.ProviderFeatures
+if not ProviderFeatures or type(ProviderFeatures.Register) ~= "function" then
+    return
+end
+
+local CHAT_RESIZE_MIN_W, CHAT_RESIZE_MAX_W = 220, 1400
+local CHAT_RESIZE_MIN_H, CHAT_RESIZE_MAX_H = 100, 900
+
+local function IsSecret(v)
+    local Helpers = ns.Helpers
+    return Helpers and Helpers.IsSecretValue and Helpers.IsSecretValue(v)
+end
+
+local function SafeNumber(value, fallback)
+    if IsSecret(value) or type(value) ~= "number" then return fallback end
+    return value
+end
+
+local function GetDisplayContainer()
+    local Display = ns.H3z0UI and ns.H3z0UI.Chat and ns.H3z0UI.Chat.DisplayLayer
+    local container = Display and Display.GetContainer and Display.GetContainer()
+    return container or _G.H3z0UI_CustomChatFrame
+end
+
+local function ChatGetSize()
+    local f = GetDisplayContainer()
+    if not f then return CHAT_RESIZE_MIN_W, CHAT_RESIZE_MIN_H end
+    return math.floor(SafeNumber(f:GetWidth(), CHAT_RESIZE_MIN_W) + 0.5),
+        math.floor(SafeNumber(f:GetHeight(), CHAT_RESIZE_MIN_H) + 0.5)
+end
+
+local function ChatSetSize(w, h)
+    local f = GetDisplayContainer()
+    if not f or type(w) ~= "number" or type(h) ~= "number" then return end
+    f:SetSize(w, h)
+    local Display = ns.H3z0UI and ns.H3z0UI.Chat and ns.H3z0UI.Chat.DisplayLayer
+    if Display and Display.PersistGeometry then
+        Display.PersistGeometry()
+    end
+    if _G.H3z0UI_ReassertAnchorAfterResize then
+        _G.H3z0UI_ReassertAnchorAfterResize("chatFrame1")
+    end
+    if Display and Display.Refresh then
+        Display.Refresh()
+    end
+end
+
+local function ApplyChat()
+    if _G.H3z0UI_RefreshChat then
+        _G.H3z0UI_RefreshChat()
+    end
+end
+
+local function RenderChatLayout(host, options)
+    local providerKey = (options and options.providerKey) or "chatFrame1"
+    local U = ns.H3z0UI_LayoutMode_Utils
+    local Settings2 = ns.Settings
+    local RenderAdapters = Settings2 and Settings2.RenderAdapters
+    if not host or not U
+        or type(U.BuildPositionCollapsible) ~= "function"
+        or type(U.BuildSizeCollapsible) ~= "function"
+        or type(U.StandardRelayout) ~= "function" then
+        if RenderAdapters and type(RenderAdapters.RenderPositionOnly) == "function" then
+            return RenderAdapters.RenderPositionOnly(host, providerKey)
+        end
+        return 80
+    end
+
+    local prevPosOnly = U._layoutModePositionOnly
+    U._layoutModePositionOnly = false
+    local sections = {}
+    local function relayout() U.StandardRelayout(host, sections) end
+    local ok, err = xpcall(function()
+        U.BuildPositionCollapsible(host, providerKey, nil, sections, relayout)
+        U.BuildSizeCollapsible(host, {
+            getSize = ChatGetSize,
+            setSize = ChatSetSize,
+            minW = CHAT_RESIZE_MIN_W, maxW = CHAT_RESIZE_MAX_W,
+            minH = CHAT_RESIZE_MIN_H, maxH = CHAT_RESIZE_MAX_H,
+            widthDescription  = ns.L["H3z0 UI chat display width in pixels."],
+            heightDescription = ns.L["H3z0 UI chat display height in pixels."],
+        }, sections, relayout)
+        relayout()
+    end, function(msg) return msg end)
+    U._layoutModePositionOnly = prevPosOnly
+    if not ok and geterrorhandler then geterrorhandler()(err) end
+    return host:GetHeight()
+end
+
+local function RegisterChatFeature(id, subPageIndex, chatSections, includeLayoutRenderer)
+    local feature = {
+        id = id,
+        moverKey = "chatFrame1",
+        lookupKeys = { id },
+        category = "chat",
+        nav = {
+            tileId = "h3z_chat",
+            subPageIndex = subPageIndex,
+        },
+        getDB = function(profile)
+            return profile and profile.chat
+        end,
+        apply = ApplyChat,
+        providerKey = "chatFrame1",
+        providerOptions = {
+            chatSections = chatSections,
+        },
+        render = includeLayoutRenderer and {
+            layout = RenderChatLayout,
+        } or nil,
+    }
+
+    if includeLayoutRenderer then
+        feature.layoutPositionOnly = false
+    end
+
+    ProviderFeatures:Register(feature)
+end
+
+RegisterChatFeature("chatFrame1", 1, "general", true)
+RegisterChatFeature("chatFrame1Filters", 2, "filters")
+RegisterChatFeature("chatFrame1ButtonBar", 3, "buttonBar")
+RegisterChatFeature("chatFrame1Alerts", 4, "alerts")
+RegisterChatFeature("chatFrame1History", 5, "history")

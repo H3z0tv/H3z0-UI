@@ -23,6 +23,7 @@ function V2Minimap.Register(frame)
         id = "minimap",
         name = ns.L["Minimap & Datatext"],
         subtitle = "Minimap · Datatext",
+        preview = ns.H3z0UI_MockPreviews and ns.H3z0UI_MockPreviews.Minimap,
         subPages = {
             { id = "minimap", name = ns.L["Minimap"], buildFunc = Build(M.BuildMinimapTab) },
             { id = "datatext", name = ns.L["Datatext"], buildFunc = Build(M.BuildDatatextTab) },

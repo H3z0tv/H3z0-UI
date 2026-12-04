@@ -1364,6 +1364,33 @@ function CustomTrackers:UpdateBarIcons(bar)
 
     -- Create icons for each entry
     for i, entry in ipairs(entries) do
+        -- the icon of the spell or item; an entry this game version doesn't have at all (a spell or
+        -- item of another game version, e.g. in the shipped default tracker) gets no icon instead
+        -- of a question mark
+        local info
+        if entry.type == "spell" then
+            info = GetCachedSpellInfo(entry.id)
+        else
+            info = GetCachedItemInfo(entry.id)
+        end
+        local tex = info and info.icon
+        if not tex and entry.id then
+            if entry.type == "spell" then
+                local getTex = (C_Spell and C_Spell.GetSpellTexture) or _G.GetSpellTexture
+                if getTex then
+                    local ok, t = pcall(getTex, entry.id)
+                    if ok then tex = t end
+                end
+            else
+                local getIcon = (C_Item and C_Item.GetItemIconByID) or _G.GetItemIcon
+                if getIcon then
+                    local ok, t = pcall(getIcon, entry.id)
+                    if ok then tex = t end
+                end
+            end
+        end
+
+        if tex then
         local icon = CreateTrackerIcon(bar)
         StyleTrackerIcon(icon, config)
 
@@ -1371,24 +1398,19 @@ function CustomTrackers:UpdateBarIcons(bar)
         icon.entry = entry
         icon.isVisible = true  -- Initialize visibility state for hideNonUsable tracking
 
-        -- Set icon texture
-        local info
-        if entry.type == "spell" then
-            info = GetCachedSpellInfo(entry.id)
-        else
-            info = GetCachedItemInfo(entry.id)
-        end
-
-        if info and info.icon then
-            icon.tex:SetTexture(info.icon)
-        else
-            icon.tex:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
-        end
+        icon.tex:SetTexture(tex)
 
         -- Set up secure button for clickable icons (if enabled)
         UpdateIconSecureAttributes(icon, entry, config)
 
         table.insert(bar.icons, icon)
+        end
+    end
+
+    if #bar.icons == 0 then
+        bar:SetSize(1, 1)
+        if bar.bg then bar.bg:SetAlpha(0) end
+        return
     end
 
     -- Layout the icons (sets bar size)

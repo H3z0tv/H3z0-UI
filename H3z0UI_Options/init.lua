@@ -147,6 +147,11 @@ function GUI:InitializeOptions()
         end,
     })
 
+    -- Tools: Gear Lens, Gold Desk, Roster, Pathfinder (their page, and a row each under Tools)
+    if ns.H3z0UI_ToolsTile then
+        ns.H3z0UI_ToolsTile.Register(frame)
+    end
+
     self:SeedStaticSearchRoutesFromTiles(frame)
 
     if self.LayoutSidebarGroups then self:LayoutSidebarGroups(frame) end

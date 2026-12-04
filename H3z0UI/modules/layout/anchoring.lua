@@ -726,9 +726,11 @@ local function InstallManagedReparent(def)
     state.holder = holder
 
     -- reparenting. Otherwise the container's showingFrames array still holds
-    local currentParent = frame.GetParent and frame:GetParent() or nil
-    ns.SafeCallMethodIfPresent("best-effort-style", currentParent, "RemoveManagedFrame", frame)
-    frame.ignoreFramePositionManager = true
+    -- 0.30.0 build 26: the frame is NOT taken out of the game's right-hand container (RemoveManagedFrame)
+    -- and no field of it is written (ignoreFramePositionManager). Both are writes from addon code into
+    -- tables the game reads while it lays out that container in combat (a stance change, a vehicle):
+    -- the layout was then blocked (RightManagedFrameContainer:ClearAllPoints). The frame is only
+    -- given a new parent; when the container places it again, the SetPoint hook below puts it straight back.
 
     state.hookingSetParent = true
     ns.SafeCallMethod("best-effort-style", frame, "SetParent", holder)
@@ -745,15 +747,12 @@ local function InstallManagedReparent(def)
 
     if not state.setPointHooked then
         state.setPointHooked = true
-        hooksecurefunc(frame, "SetPoint", function()
+        hooksecurefunc(frame, "SetPoint", function(_, _, rel)
             if state.hookingSetPoint then return end
-            if def.key == "objectiveTracker" then
-                -- Restore before the native call returns so panel layout never
-                -- renders a tracker at the temporary Blizzard anchor.
-                ReanchorFrameToHolder(def.key)
-            else
-                QueueManagedReanchor(def.key)
-            end
+            if rel == state.holder then return end
+            -- Restore right away (the game's container may place it again at any layout pass), so it
+            -- never shows at the game's anchor; a frame locked in combat waits for the end of combat.
+            ReanchorFrameToHolder(def.key)
         end)
     end
 

@@ -43,7 +43,10 @@ NP.FONTS = {
     { value = "game", text = "Game font", path = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF" },
 }
 
-local OTHER_PLATE_ADDONS = { "Plater", "Platynator", "BetterBlizzPlates", "Kui_Nameplates", "TidyPlates_ThreatPlates" }
+-- the separate H3z0 Nameplates addon comes first: while it is loaded the nameplates built
+-- into H3z0 UI stay off (no plates, no nameplate CVars), and come back by themselves without it
+local SEPARATE_ADDON = "H3z0Nameplates"
+local OTHER_PLATE_ADDONS = { SEPARATE_ADDON, "Plater", "Platynator", "BetterBlizzPlates", "Kui_Nameplates", "TidyPlates_ThreatPlates" }
 
 -- default colours (Mythic set follows the popular "Mythic" nameplate colour scheme)
 local DEFAULT_COLORS = {
@@ -65,6 +68,13 @@ local DEFAULT_COLORS = {
     interrupted = { 1.00, 0.00, 0.02, 1 },
     aggro     = { 1.00, 0.22, 0.22, 1 },
     lostAggro = { 1.00, 0.55, 0.00, 1 },
+    -- 0.28.7: more tools (nameplates_plus.lua)
+    offTank    = { 0.35, 0.60, 1.00, 1 },
+    important  = { 1.00, 0.25, 0.55, 1 },
+    kickMarker = { 1.00, 1.00, 1.00, 1 },
+    execute    = { 1.00, 0.45, 0.10, 1 },
+    healPred   = { 0.35, 1.00, 0.45, 0.55 },
+    pips       = { 1.00, 0.85, 0.20, 1 },
 }
 NP.DEFAULT_COLORS = DEFAULT_COLORS
 
@@ -79,6 +89,22 @@ local SETTING_DEFAULTS = {
     castOffsetX = 0, castTimeShow = true, castNameShow = true, castGap = 3, castIconSide = "left", castIconSize = 0, castTextSize = 0, nameGap = 3,
     auras = "off", auraMax = 6, auraSize = 18, auraX = 0, auraY = 0, questX = 0, questY = 0, questSize = 0, npcTitles = true, npcTitleSize = 0, auraPandemic = true, auraDispel = false,
     focusScale = 1, nonTargetAlpha = 1, castScale = 1, classScale = false,
+    -- 0.28.5: who the enemy is casting at, a shield on casts you can't interrupt, an execute
+    -- line on the health bar, and plates in their raid marker's colour
+    castTarget = true, castShield = true, executeLine = false, executePct = 20, markerColors = true,
+    -- 0.28.7: WoW Forever players have a last name too; shown after the first name
+    showLastName = true,
+    -- 0.28.7: more tools (nameplates_plus.lua), each with its own switch
+    kickMarker = true, kickWidth = 2, importantCasts = true, offTankAware = true,
+    executeAuto = true, executeColor = false, classPips = true, pipWidth = 10, pipHeight = 5, pipY = 2,
+    healPrediction = true, hoverHighlight = true, hoverAlpha = 0.18, pvpIcon = true, pvpIconSize = 16,
+    -- 0.28.8: every part can be moved (preview drag or sliders); 0 = the usual spot
+    nameX = 0, hpTextX = 0, hpTextY = 0, pctTextX = 0, pctTextY = 0, castIconX = 0, castIconY = 0,
+    pvpX = 0, pvpY = 0, pipX = 0,
+    pipAnchor = "name",   -- class resource pips: "name" (above the name), "below" (under the bars), "left", "right"
+    guildNames = true,
+    -- 0.30.0: a nameplate zooms in for a moment when you click it
+    clickZoom = true, clickZoomScale = 1.35, clickZoomEnemies = false, clickZoomStay = true,
 }
 local cachedS     -- 0.24.2: the settings table once its defaults are filled in
 
@@ -148,19 +174,75 @@ end
 -- 0.24.2: cached; cleared when an addon loads, the zone or the spec changes (see the events below)
 local otherAddonCache, groupContentCache, tankCache
 
+local function AddonLoaded(a)
+    local fn = (C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded
+    if not fn then return false end
+    local ok, loaded = pcall(fn, a)
+    return ok and loaded and true or false
+end
+
+-- The separate H3z0 Nameplates addon, whatever its folder is called: any loaded addon
+-- (other than this module) whose folder or title reads "H3z0 Nameplates".
+local function Squash(t)
+    if type(t) ~= "string" then return "" end
+    t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")
+    return (t:lower():gsub("[^%w]", ""))
+end
+local function FindSeparateAddon()
+    if AddonLoaded(SEPARATE_ADDON) then return SEPARATE_ADDON end
+    local num = (C_AddOns and C_AddOns.GetNumAddOns) or GetNumAddOns
+    local info = (C_AddOns and C_AddOns.GetAddOnInfo) or GetAddOnInfo
+    if not (num and info) then return nil end
+    local okN, n = pcall(num)
+    if not okN or type(n) ~= "number" then return nil end
+    for i = 1, n do
+        local ok, name, title = pcall(info, i)
+        if ok and type(name) == "string" and name ~= ADDON_NAME and AddonLoaded(name) then
+            local a, b = Squash(name), Squash(title)
+            if a:find("h3z0nameplates", 1, true) or b:find("h3z0nameplates", 1, true) then return name end
+        end
+    end
+end
+
 local function OtherPlateAddon()
     if otherAddonCache ~= nil then return otherAddonCache or nil end
     otherAddonCache = false
+    local own = FindSeparateAddon()
+    if own then
+        otherAddonCache = own
+        NP.separateName = own
+        return own
+    end
     for _, a in ipairs(OTHER_PLATE_ADDONS) do
-        if C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded(a) then otherAddonCache = a break end
+        if AddonLoaded(a) then otherAddonCache = a break end
     end
     return otherAddonCache or nil
 end
 
+-- 0.28.8: Nameplates v2 can be picked instead of these (Nameplates page, Version)
+-- (read once: switching the version reloads the UI)
+local v2PickedCache
+local function V2Picked()
+    if v2PickedCache ~= nil then return v2PickedCache end
+    local core = ns.Addon
+    local p = core and core.db and core.db.profile
+    if not p then return false end
+    v2PickedCache = (p.nameplateVersion == "v2" and AddonLoaded("H3z0UI_NameplatesV2")) and true or false
+    return v2PickedCache
+end
+NP.V2Picked = V2Picked
+
 local function Active()
     local s = DB()
-    return s and s.enabled and not OtherPlateAddon()
+    return s and s.enabled and not OtherPlateAddon() and not V2Picked()
 end
+
+-- true while the separate H3z0 Nameplates addon is loaded
+function NP.Standby()
+    local o = OtherPlateAddon()
+    return o ~= nil and o == NP.separateName
+end
+_G.H3z0UI_NameplatesStandby = NP.Standby
 
 local function InGroupContent()
     if groupContentCache ~= nil then return groupContentCache end
@@ -183,9 +265,13 @@ end
 
 local function PlayerIsTank()
     if tankCache ~= nil then return tankCache end
-    if not (GetSpecialization and GetSpecializationRole) then return false end
-    local spec = GetSpecialization()
-    tankCache = spec and GetSpecializationRole(spec) == "TANK" or false
+    if GetSpecialization and GetSpecializationRole then
+        local spec = GetSpecialization()
+        tankCache = spec and GetSpecializationRole(spec) == "TANK" or false
+    else
+        -- no specs on this client (WoW: Forever, Classic): the role picked in the group
+        tankCache = UnitGroupRolesAssigned and UnitGroupRolesAssigned("player") == "TANK" or false
+    end
     return tankCache
 end
 
@@ -397,6 +483,8 @@ end
 
 local function HideBlizzard(uf, hidden, castToo)
     if not uf then return end
+    -- remembered, so a plate the game hands to another unit gets its own parts back (see OnAdded)
+    uf.h3zNPHiddenSet = hidden and true or nil
     for _, k in ipairs(HIDE_KEYS) do
         local r = uf[k]
         if type(r) == "table" and r.SetAlpha and k ~= "castBar" and k ~= "CastBar" then pcall(SetHidden, r, hidden) end
@@ -509,18 +597,21 @@ local function Layout(plate)
 
     plate.name:SetFont(font, s.nameSize, "OUTLINE")
     plate.name:ClearAllPoints()
-    plate.name:SetPoint("BOTTOM", plate.border, "TOP", 0, tonumber(s.nameGap) or 3)
+    plate.name:SetPoint("BOTTOM", plate.border, "TOP", tonumber(s.nameX) or 0, tonumber(s.nameGap) or 3)
     plate.name:SetWidth(W + 40)
     plate.hpText:SetFont(font, s.textSize, "OUTLINE")
     plate.pctText:SetFont(font, s.textSize, "OUTLINE")
     plate.hpText:SetShown(s.showHealth)
     plate.pctText:SetShown(s.showPercent)
+    local hx, hy = tonumber(s.hpTextX) or 0, tonumber(s.hpTextY) or 0
+    plate.pctText:ClearAllPoints()
+    plate.pctText:SetPoint("RIGHT", plate.border, "RIGHT", -5 + (tonumber(s.pctTextX) or 0), tonumber(s.pctTextY) or 0)
     plate.hpText:ClearAllPoints()
     if s.matchPlayer and s.showPercent then
-        plate.hpText:SetPoint("RIGHT", plate.pctText, "LEFT", -3, 0)
+        plate.hpText:SetPoint("RIGHT", plate.pctText, "LEFT", -3 + hx, hy)
         plate.hpText:SetJustifyH("RIGHT")
     else
-        plate.hpText:SetPoint("LEFT", plate.border, "LEFT", 5, 0)
+        plate.hpText:SetPoint("LEFT", plate.border, "LEFT", 5 + hx, hy)
         plate.hpText:SetJustifyH("LEFT")
     end
 
@@ -537,6 +628,7 @@ local function Layout(plate)
     local side = s.castIconSide or "left"
     local IS = (tonumber(s.castIconSize) or 0) > 0 and s.castIconSize or CH
     local reserve = (side == "off") and 0 or (IS + 2)
+    plate.h3zCastReserve = reserve
     plate.castBorder:ClearAllPoints()
     local CW = tonumber(s.castWidth) or 0
     local OX = tonumber(s.castOffsetX) or 0
@@ -556,11 +648,15 @@ local function Layout(plate)
     plate.cast:SetPoint("TOPLEFT", plate.castBorder, "TOPLEFT", 1, -1)
     plate.cast:SetPoint("BOTTOMRIGHT", plate.castBorder, "BOTTOMRIGHT", -1, 1)
     plate.castIcon:SetSize(IS, IS)
+    -- the shield follows the icon size from the settings (never read back from the frame:
+    -- on a nameplate the game can hand frame sizes back as hidden values)
+    plate.castShield:SetSize(math.max(10, IS * 0.55), math.max(12, IS * 0.65))
     plate.castIcon:ClearAllPoints()
+    local ix, iy = tonumber(s.castIconX) or 0, tonumber(s.castIconY) or 0
     if side == "right" then
-        plate.castIcon:SetPoint("LEFT", plate.castBorder, "RIGHT", 2, 0)
+        plate.castIcon:SetPoint("LEFT", plate.castBorder, "RIGHT", 2 + ix, iy)
     else
-        plate.castIcon:SetPoint("RIGHT", plate.castBorder, "LEFT", -2, 0)
+        plate.castIcon:SetPoint("RIGHT", plate.castBorder, "LEFT", -2 + ix, iy)
     end
     plate.h3zIconSide = side
     local cfs = (tonumber(s.castTextSize) or 0) > 0 and s.castTextSize or math.max(7, math.min(CH - 3, s.textSize + 2))
@@ -574,6 +670,7 @@ local function Layout(plate)
     plate.castText:SetPoint("LEFT", plate.castBorder, "LEFT", 4, 0)
     plate.castText:SetPoint("RIGHT", plate.castTime, "LEFT", -3, 0)
     Shape(plate)
+    if NP.PlusLayout then pcall(NP.PlusLayout, plate, tex) end
 end
 
 local function Create(namePlate)
@@ -672,8 +769,36 @@ local function Create(namePlate)
     p.castTime:SetJustifyH("RIGHT")
     p.castIcon = p:CreateTexture(nil, "OVERLAY")
     p.castIcon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    -- a small shield over the spell icon while the cast can't be interrupted
+    p.castShield = p:CreateTexture(nil, "OVERLAY", nil, 7)
+    p.castShield:SetTexture("Interface\\CastingBar\\UI-CastingBar-Small-Shield")
+    p.castShield:SetTexCoord(0.06, 0.94, 0.06, 0.94)
+    p.castShield:SetPoint("CENTER", p.castIcon, "BOTTOMLEFT", 2, 2)
+    p.castShield:SetSize(14, 16)
+    p.castShield:SetAlpha(0)
+    -- who the cast is aimed at, under the cast bar
+    p.castTarget = ctl:CreateFontString(nil, "OVERLAY")
+    p.castTarget:SetPoint("TOP", p.castBorder, "BOTTOM", 0, -1)
+    p.castTarget:SetJustifyH("CENTER")
+    p.castTarget:SetWordWrap(false)
+    -- execute line: the right edge of an invisible bar filled to the execute percent, so it
+    -- follows the health bar's size by itself
+    p.execBar = CreateFrame("StatusBar", nil, p.hp)
+    p.execBar.h3zNPOwn = true
+    p.execBar:SetAllPoints(p.hp)
+    p.execBar:SetFrameLevel(p.hp:GetFrameLevel() + 1)
+    p.execBar:SetStatusBarTexture(BAR_TEX)
+    p.execBar:SetStatusBarColor(0, 0, 0, 0)
+    p.execBar:SetMinMaxValues(0, 100)
+    p.execLine = p.execBar:CreateTexture(nil, "OVERLAY", nil, 6)
+    p.execLine:SetColorTexture(1, 1, 1, 0.9)
+    p.execLine:SetWidth(2)
+    p.execLine:SetPoint("TOP", p.execBar:GetStatusBarTexture(), "TOPRIGHT", 0, 0)
+    p.execLine:SetPoint("BOTTOM", p.execBar:GetStatusBarTexture(), "BOTTOMRIGHT", 0, 0)
+    p.execBar:Hide()
     p.castBorder:Hide()
     p.castIcon:Hide()
+    if NP.PlusBuild then pcall(NP.PlusBuild, p) end
 
     pool[namePlate] = p
     Layout(p)
@@ -713,7 +838,7 @@ local function UpdateHealth(p)
     local s = DB()
     local max, cur = UnitHealthMax(u), UnitHealth(u)
     pcall(p.hp.SetMinMaxValues, p.hp, 0, max)
-    pcall(p.hp.SetValue, p.hp, cur)
+    if ns.H3z0Motion then ns.H3z0Motion.SetBarValue(p.hp, cur) else pcall(p.hp.SetValue, p.hp, cur) end
     pcall(UpdateAbsorbs, p, max)
     if s.showHealth then
         local txt = Safe(AbbreviateNumbers, cur)
@@ -724,6 +849,7 @@ local function UpdateHealth(p)
             if not pcall(p.hpText.SetFormattedText, p.hpText, "%d", cur) then p.hpText:SetText("") end
         end
     end
+    if NP.PlusHealth then pcall(NP.PlusHealth, p) end
     if s.showPercent then
         local done = false
         if UnitHealthPercent then
@@ -761,10 +887,33 @@ local function LevelText(u)
     return txt, 1, 0.82, 0
 end
 
+-- The name to show. On WoW Forever players also have a last name (UnitName's second
+-- value); with Show Last Name on it follows the first name. Either part can be a hidden
+-- value, so they are only joined by the game itself (WrapString), never tested or
+-- glued together in Lua; without that function the first name alone is used.
+local function DisplayName(u)
+    local name, last = UnitName(u)
+    if not (ns.Client and ns.Client.isForever) then return name end
+    if DB().showLastName == false then return name end
+    if type(name) == "nil" or type(last) == "nil" then return name end
+    if not S(last) and (type(last) ~= "string" or last == "") then return name end
+    local wrap = C_StringUtil and C_StringUtil.WrapString
+    if type(wrap) ~= "function" then return name end
+    local sep = Constants and Constants.CharacterNameSeparatorConsts
+        and Constants.CharacterNameSeparatorConsts.CHARACTERNAME_SURNAME_SEPARATOR
+    if type(sep) ~= "string" then sep = " " end
+    local ok, tail = pcall(wrap, last, sep)
+    if not ok or type(tail) == "nil" then return name end
+    local ok2, full = pcall(wrap, name, nil, tail)
+    if not ok2 or type(full) == "nil" then return name end
+    return full
+end
+NP.DisplayName = DisplayName
+
 local function UpdateName(p)
     local u = p.unit
     local s = DB()
-    local name = UnitName(u)
+    local name = DisplayName(u)
     local lvl, r, g, b
     if s.showLevel then lvl, r, g, b = LevelText(u) end
     local ok = false
@@ -772,7 +921,7 @@ local function UpdateName(p)
         ok = pcall(p.name.SetFormattedText, p.name, "|cff%02x%02x%02x%s|r | %s",
             math.floor(r * 255), math.floor(g * 255), math.floor(b * 255), lvl, name)
     end
-    if not ok then pcall(p.name.SetText, p.name, name) end
+    if not ok and not pcall(p.name.SetText, p.name, name) then pcall(p.name.SetText, p.name, UnitName(u)) end
 end
 
 -- Mythic unit type from level / classification / mana (no NPC lists needed)
@@ -836,7 +985,39 @@ function NP.ColorFor(u)
     return Color(key)
 end
 
+-- raid markers, in their own colours (star, circle, diamond, triangle, moon, square, cross, skull)
+local MARKER_COLORS = {
+    { 1, 0.92, 0.1 }, { 1, 0.55, 0.1 }, { 0.8, 0.3, 1 }, { 0.15, 0.9, 0.25 },
+    { 0.65, 0.8, 1 }, { 0.1, 0.55, 1 }, { 1, 0.15, 0.15 }, { 0.96, 0.96, 0.96 },
+}
+local function MarkerColor(u)
+    if not GetRaidTargetIndex then return nil end
+    local ok, i = pcall(GetRaidTargetIndex, u)
+    if not ok or i == nil or S(i) then return nil end
+    local c = MARKER_COLORS[i]
+    if c then return c[1], c[2], c[3] end
+end
+
+NP.MarkerColor = MarkerColor   -- 0.28.8: Nameplates v2 uses the same colours
+
+local function UpdateExecute(p)
+    local s = DB()
+    if not p.execBar then return end
+    local pct = (NP.ExecutePct and NP.ExecutePct()) or tonumber(s.executePct) or 20
+    if s.executeLine and pct > 0 and pct < 100 and not Bool(UnitIsPlayer(p.unit or "")) then
+        p.execBar:SetValue(pct)
+        p.execBar:Show()
+    else
+        p.execBar:Hide()
+    end
+end
+NP.UpdateExecute = UpdateExecute
+
 local function UpdateColor(p)
+    if DB().markerColors ~= false and p.unit and not Bool(UnitIsPlayer(p.unit)) then
+        local mr, mg, mb = MarkerColor(p.unit)
+        if mr then p.hp:SetStatusBarColor(mr, mg, mb) return end
+    end
     local rr, rg, rb
     if NP.RuleColor then rr, rg, rb = NP.RuleColor(p) end
     if rr then p.hp:SetStatusBarColor(rr, rg, rb) return end
@@ -870,7 +1051,14 @@ local function UpdateThreat(p)
         local status = UnitThreatSituation("player", p.unit)
         if status ~= nil and not S(status) then
             if PlayerIsTank() then
-                if status < 2 and (IsInGroup() or IsInRaid()) then p.threat = "lostAggro" end
+                if status < 2 and (IsInGroup() or IsInRaid()) then
+                    -- held by the other tank of the group: not a lost mob
+                    if s.offTankAware ~= false and NP.OtherTankHasIt and NP.OtherTankHasIt(p.unit) then
+                        p.threat = "offTank"
+                    else
+                        p.threat = "lostAggro"
+                    end
+                end
             elseif status >= 2 then
                 p.threat = "aggro"
             end
@@ -879,13 +1067,83 @@ local function UpdateThreat(p)
     UpdateBorder(p)
 end
 
+---------------------------------------------------------------------------
+-- 0.30.0: click zoom - the nameplate you click zooms in (and stays bigger
+-- while it is your target, or pops and settles back when "Stay Zoomed" is
+-- off). Only for a click, not for Tab targeting. Friendly plates by default,
+-- enemies too when that option is on.
+-- The zoom belongs to the unit, not to a plate: the game often hands your
+-- new target a fresh plate a moment after the click, and that plate gets the
+-- zoom when it shows. Scales ease to where they should be.
+---------------------------------------------------------------------------
+local scaleWant = {}
+local zoomDriver = CreateFrame("Frame")
+zoomDriver:Hide()
+zoomDriver:SetScript("OnUpdate", function(self, el)
+    local any = false
+    local k = math.min(1, 16 * el)
+    for f, want in pairs(scaleWant) do
+        local cur = f:GetScale() or 1
+        local nv = cur + (want - cur) * k
+        if math.abs(want - nv) < 0.004 then
+            pcall(f.SetScale, f, want)
+            scaleWant[f] = nil
+        else
+            pcall(f.SetScale, f, nv)
+            any = true
+        end
+    end
+    if not any then self:Hide() end
+end)
+
+local function SetScaleSmooth(f, want, instant)
+    if not f then return end
+    if instant then
+        scaleWant[f] = nil
+        pcall(f.SetScale, f, want)
+        return
+    end
+    if math.abs((f:GetScale() or 1) - want) < 0.004 and not scaleWant[f] then return end
+    scaleWant[f] = want
+    zoomDriver:Show()
+end
+NP.SetScaleSmooth = SetScaleSmooth
+
+local zoomOn = false        -- the current target was picked with a click
+local lastMouseDown = 0
+local mouseWatch = CreateFrame("Frame")
+pcall(mouseWatch.RegisterEvent, mouseWatch, "GLOBAL_MOUSE_DOWN")
+mouseWatch:SetScript("OnEvent", function() lastMouseDown = GetTime() end)
+
+local function ZoomPeak()
+    local s = DB()
+    return math.max(1.05, math.min(2, tonumber(s.clickZoomScale) or 1.35))
+end
+
+-- how much bigger this unit's plate is right now because of a click (1: not at all)
+local function ClickZoomFactor(unit)
+    if not zoomOn or not unit then return 1 end
+    if not Bool(UnitIsUnit(unit, "target")) then return 1 end
+    return ZoomPeak()
+end
+NP.ClickZoomFactor = ClickZoomFactor
+
+-- the name tag (Forever / Classic names-only): bigger and on top of the crowd while zoomed
+local function ApplyTagZoom(np, tag, unit, fresh)
+    local z = ClickZoomFactor(unit)
+    if fresh then pcall(tag.SetScale, tag, 1) end
+    SetScaleSmooth(tag, z)
+    pcall(tag.SetFrameLevel, tag, (np:GetFrameLevel() or 1) + (z > 1 and 60 or 1))
+end
+
 local function UpdateTarget(p, tp)
     if tp == nil then tp = C_NamePlate.GetNamePlateForUnit("target") end
     p.isTarget = (tp ~= nil and tp == p.namePlate)
     local s = DB()
     local sc = p.isTarget and (s.targetScale or 1) or 1
     if NP.ExtraScale then sc = sc * NP.ExtraScale(p) end
-    p.border:SetScale(sc)
+    sc = sc * ClickZoomFactor(p.unit)
+    SetScaleSmooth(p.border, sc)
     if NP.ExtraAlpha then NP.ExtraAlpha(p) end
     p.castBorder:SetScale(1)
     UpdateBorder(p)
@@ -953,6 +1211,8 @@ local function CastOnUpdate(self, elapsed)
     self.tick = (self.tick or 0) + elapsed
     if self.tick < 0.05 then return end
     self.tick = 0
+    self.tgtTick = (self.tgtTick or 0) + 1
+    if self.tgtTick >= 4 then self.tgtTick = 0 pcall(NP.UpdateCastTarget, p) end
     if p.castDuration and p.castDuration.GetRemainingDuration then
         local rem = Safe(p.castDuration.GetRemainingDuration, p.castDuration)
         if rem ~= nil then pcall(p.castTime.SetFormattedText, p.castTime, "%.1f", rem) end
@@ -969,10 +1229,39 @@ local function CastOnUpdate(self, elapsed)
     end
 end
 
+-- who the cast is aimed at: the caster's own target while it casts, in class colour for players
+function NP.UpdateCastTarget(p)
+    local fs = p.castTarget
+    if not fs then return end
+    local s = DB()
+    local u = p.unit
+    if s.castTarget == false or not u or Bool(UnitIsPlayer(u)) == true then fs:Hide() return end
+    local tu = u .. "target"
+    if Bool(UnitExists(tu)) ~= true then fs:Hide() return end
+    local name = UnitName(tu)
+    if name == nil then fs:Hide() return end
+    local size = math.max(7, (s.textSize or 10))
+    fs:SetFont(FontPath(s.font), size, "OUTLINE")
+    if not pcall(fs.SetText, fs, name) then fs:Hide() return end
+    local r, g, b = 1, 1, 1
+    local okC, _, class = pcall(UnitClass, tu)
+    if okC and class and not S(class) and Bool(UnitIsPlayer(tu)) then
+        local c = (CUSTOM_CLASS_COLORS or RAID_CLASS_COLORS)[class]
+        if c then r, g, b = c.r, c.g, c.b end
+    end
+    -- aimed at you: bright red, so it can't be missed
+    if Bool(UnitIsUnit(tu, "player")) then r, g, b = 1, 0.25, 0.25 end
+    fs:SetTextColor(r, g, b, 1)
+    fs:Show()
+end
+
 local function HideCast(p)
     p.castBorder:Hide()
     p.castIcon:Hide()
+    if p.castShield then p.castShield:SetAlpha(0) end
+    if p.castTarget then p.castTarget:Hide() end
     p.castDuration, p.castStart, p.castEnd = nil, nil, nil
+    if NP.PlusHideCast then pcall(NP.PlusHideCast, p) end
 end
 
 local function Present(v)
@@ -987,9 +1276,9 @@ local function UpdateCast(p)
     if p.interruptedUntil and GetTime() < p.interruptedUntil then return end
 
     local channel = false
-    local name, text, tex, st, et, _, _, notInt = UnitCastingInfo(u)
+    local name, text, tex, st, et, _, _, notInt, spellID = UnitCastingInfo(u)
     if not Present(name) then
-        name, text, tex, st, et, _, notInt = UnitChannelInfo(u)
+        name, text, tex, st, et, _, notInt, spellID = UnitChannelInfo(u)
         channel = Present(name)
     end
     if not Present(name) then HideCast(p) return end
@@ -997,11 +1286,19 @@ local function UpdateCast(p)
     p.castChannel = channel
     p.cast:SetStatusBarColor(InterruptColor(channel))
     p.castLock:SetVertexColor(Color("noInterrupt"))
+    local shieldOn = s.castShield ~= false and p.h3zIconSide ~= "off"
     if S(notInt) then
         if p.castLock.SetAlphaFromBoolean then pcall(p.castLock.SetAlphaFromBoolean, p.castLock, notInt, 1, 0) end
+        if p.castShield.SetAlphaFromBoolean then
+            pcall(p.castShield.SetAlphaFromBoolean, p.castShield, notInt, shieldOn and 1 or 0, 0)
+        else
+            p.castShield:SetAlpha(0)
+        end
     else
         p.castLock:SetAlpha(notInt and 1 or 0)
+        p.castShield:SetAlpha((notInt and shieldOn) and 1 or 0)
     end
+    NP.UpdateCastTarget(p)
     if not pcall(p.castText.SetText, p.castText, text or name) then pcall(p.castText.SetText, p.castText, name) end
     pcall(p.castIcon.SetTexture, p.castIcon, tex)
 
@@ -1028,6 +1325,7 @@ local function UpdateCast(p)
     end
     p.castBorder:Show()
     p.castIcon:SetShown(p.h3zIconSide ~= "off")
+    if NP.PlusCast then pcall(NP.PlusCast, p, spellID, notInt) end
 end
 
 -- interrupt in the same bar and style as the cast: full red bar, "Interrupted: <name>"
@@ -1049,6 +1347,9 @@ local function CastInterrupted(p, _, _, interruptedBy)
     p.cast:SetValue(1)
     p.cast:SetStatusBarColor(Color("interrupted"))
     p.castLock:SetAlpha(0)
+    if p.castShield then p.castShield:SetAlpha(0) end
+    if p.castTarget then p.castTarget:Hide() end
+    if NP.PlusHideCast then pcall(NP.PlusHideCast, p) end
     local who = InterrupterName(interruptedBy)
     local label = INTERRUPTED or "Interrupted"
     p.castText:SetText(who and (label .. ": " .. who) or label)
@@ -1068,12 +1369,14 @@ end
 -- Add / remove
 ---------------------------------------------------------------------------
 local function FullUpdate(p)
+    pcall(UpdateExecute, p)
     pcall(UpdateName, p)
     pcall(UpdateHealth, p)
     pcall(UpdateColor, p)
     pcall(UpdateTarget, p)
     pcall(UpdateThreat, p)
     pcall(UpdateCast, p)
+    if NP.PlusUpdate then pcall(NP.PlusUpdate, p) end
 end
 
 -- Quest marker: a gold "!" at the left of the bar for units you need for a quest.
@@ -1197,6 +1500,8 @@ local function QuestDone(unit)
     return not open
 end
 
+NP.QuestDone = QuestDone   -- 0.28.8: Nameplates v2 uses the same quest check
+
 _G.H3z0UI_QuestCheck = function()
     local say = function(m) print("|cFF30D1FFH3z0 UI:|r " .. m) end
     local u = "target"
@@ -1288,6 +1593,10 @@ OnAdded = function(unit)
     if Bool(UnitIsUnit(unit, "player")) then skipWhy[unit] = "it is you" return end
     local np = C_NamePlate.GetNamePlateForUnit(unit)
     if not np or (np.IsForbidden and np:IsForbidden()) then skipWhy[unit] = "the game locks this plate" return end
+    -- the game reuses plates: one that showed an enemy (its name, bars and level faded out for
+    -- ours) can come back as a friendly player's names-only plate. Its parts are given back first,
+    -- or the game's name stays invisible and only the guild line shows.
+    if np.UnitFrame and np.UnitFrame.h3zNPHiddenSet then pcall(HideBlizzard, np.UnitFrame, false, false) end
     local s = DB()
     -- Midnight: the NPC title under the game's own friendly name, whatever the friendly settings
     -- (only where the game's plate is the one shown: names only, or H3z0 friendly plates off)
@@ -1336,6 +1645,7 @@ OnAdded = function(unit)
     end
     p:Show()
     if NP.OnPlateAdded then pcall(NP.OnPlateAdded, p) end
+    p.hp._h3zSnap = true   -- a plate handed to a new unit: no slide from the last one
     FullUpdate(p)
     local okQ, errQ = pcall(UpdateQuestMark, p)
     if not okQ then NP.lastQuestError = errQ end
@@ -1346,7 +1656,11 @@ function NP.CheckPlates(say)
     local list = C_NamePlate and C_NamePlate.GetNamePlates and C_NamePlate.GetNamePlates() or {}
     local drawn = 0
     for _ in pairs(plates) do drawn = drawn + 1 end
-    say("Nameplates on screen: " .. #list .. "  drawn by H3z0 UI: " .. drawn .. "  (Active=" .. tostring(Active() and true or false) .. ")")
+    say("Nameplates on screen: " .. #list .. "  drawn by H3z0 UI: " .. drawn .. "  (Active=" .. tostring(Active() and true or false) .. ", other nameplate addon: " .. tostring(OtherPlateAddon() or "none") .. ")")
+    if NP.AuraContainers and NP.AuraContainers.StockCount then
+        local have, want = NP.AuraContainers.StockCount()
+        say("Ready aura containers: " .. have .. " (target " .. want .. ")")
+    end
     for i, np in ipairs(list) do
         local unit = np.namePlateUnitToken
         if not unit or S(unit) then unit = np.UnitFrame and np.UnitFrame.unit end
@@ -1379,6 +1693,14 @@ function NP.ApplyDistance()
     distPending = false
     local s = DB()
     if not s then return end
+    if NP.Standby() then
+        if s.savedDistance ~= nil then
+            if C_CVar and C_CVar.SetCVar then pcall(C_CVar.SetCVar, "nameplateMaxDistance", s.savedDistance)
+            else pcall(SetCVar, "nameplateMaxDistance", s.savedDistance) end
+            s.savedDistance = nil
+        end
+        return
+    end
     -- 0.28.4: 40 yards was too short; a distance still at the old default moves to the new 60 once
     if not s.distV2 then
         s.distV2 = true
@@ -1490,6 +1812,40 @@ local function NPCInfo(unit)
     return kind, title
 end
 local function NPCKind(unit) return (NPCInfo(unit)) end
+NP.NPCInfo = NPCInfo   -- 0.28.8: Nameplates v2 uses the same service icons and titles
+
+-- 0.28.8: ConsolePort draws its own interaction icons over NPC names: with ConsolePort
+-- loaded the service icons are left off, so the two don't stack
+local cpLoaded
+function NP.ConsolePortLoaded()
+    if cpLoaded ~= nil then return cpLoaded end
+    local fn = (C_AddOns and C_AddOns.IsAddOnLoaded) or _G.IsAddOnLoaded
+    if not fn then return false end
+    local ok, v = pcall(fn, "ConsolePort")
+    if ok and v then cpLoaded = true return true end
+    return false
+end
+
+-- the guild of a player (nil when none, or not known yet: then the plate asks again in a moment)
+function NP.GuildOf(unit, np)
+    if not GetGuildInfo then return nil end
+    local ok, guild = pcall(GetGuildInfo, unit)
+    if not ok or guild == nil or S(guild) or guild == "" then
+        if np and not np.h3zGuildRetry then
+            np.h3zGuildRetry = true
+            C_Timer.After(1, function()
+                np.h3zGuildRetry = nil
+                local tag = np.h3zNameTag
+                if tag and tag:IsShown() and tag.unit == unit and UnitExists(unit) then
+                    local ok2, g = pcall(GetGuildInfo, unit)
+                    if ok2 and g and not S(g) and g ~= "" then pcall(NP.ShowNameTag, np, unit) end
+                end
+            end)
+        end
+        return nil
+    end
+    return guild
+end
 
 -- Forever / Classic friendly name tag: only the name (players in their class colour, NPCs in the
 -- friendly green), in the H3z0 nameplate font, in place of the game's own friendly plate
@@ -1518,14 +1874,17 @@ function NP.ShowNameTag(np, unit)
         if c then r, g, b = c.r, c.g, c.b end
     end
     tag.text:SetTextColor(r, g, b, 1)
-    pcall(tag.text.SetText, tag.text, UnitName(unit))
+    if not pcall(tag.text.SetText, tag.text, DisplayName(unit)) then pcall(tag.text.SetText, tag.text, UnitName(unit)) end
     -- service icon above the name, and the NPC's title under it (NPCs only)
     local kind, title
     if not Bool(UnitIsPlayer(unit)) and (s.npcIcons ~= false or s.npcTitles ~= false) then
         kind, title = NPCInfo(unit)
-        if s.npcIcons == false then kind = nil end
+        if s.npcIcons == false or NP.ConsolePortLoaded() then kind = nil end
         if s.npcTitles == false then title = nil end
     end
+    -- players: their guild under the name
+    local guild = Bool(UnitIsPlayer(unit)) and s.guildNames ~= false and NP.GuildOf(unit, np) or nil
+    if guild then title = "<" .. guild .. ">" end
     if title then
         if not tag.title then
             tag.title = tag:CreateFontString(nil, "OVERLAY")
@@ -1534,7 +1893,7 @@ function NP.ShowNameTag(np, unit)
             tag.title:SetWordWrap(false)
         end
         tag.title:SetFont(FontPath(s.font), math.max(6, (s.nameSize or 11) - 2 + (tonumber(s.npcTitleSize) or 0)), "OUTLINE")
-        tag.title:SetTextColor(0.92, 0.92, 0.92, 1)
+        if guild then tag.title:SetTextColor(0.72, 0.84, 1, 1) else tag.title:SetTextColor(0.92, 0.92, 0.92, 1) end
         tag.title:SetText(title)
         tag.title:Show()
     elseif tag.title then
@@ -1552,9 +1911,11 @@ function NP.ShowNameTag(np, unit)
         tag.icon:Hide()
     end
     HideBlizzard(np.UnitFrame, true, false)
+    local fresh = not tag:IsShown()
     tag.unit = unit
     tag:Show()
     nameTags[unit] = np
+    ApplyTagZoom(np, tag, unit, fresh)
 end
 
 -- Midnight: friendly plates are the game's own names-only plates. Out in the world they are open
@@ -1563,9 +1924,50 @@ end
 local titleTags = {}
 function NP.ShowTitleTag(np, unit)
     local s = DB()
-    if s.npcTitles == false or Bool(UnitIsPlayer(unit)) then return end
     if np.IsForbidden and np:IsForbidden() then return end
-    local _, title = NPCInfo(unit)
+    local isPlayer = Bool(UnitIsPlayer(unit))
+    local title
+    if isPlayer then
+        -- players: their guild under the game's name, only while the game shows that name. The text
+        -- belongs to the name's own frame, so when the game hides the name (friendly player names
+        -- off, plate hidden) the guild goes with it - no guild without a name.
+        if np.h3zTitle then np.h3zTitle:Hide() end
+        if s.guildNames == false then return end
+        local uf = np.UnitFrame
+        local name = uf and (uf.name or uf.Name)
+        if not (name and name.GetObjectType and name:GetObjectType() == "FontString") then return end
+        local guild = NP.GuildOf(unit)
+        if not guild then return end
+        local holder = name:GetParent() or uf
+        local g = holder.h3zGuild
+        if not g then
+            g = holder:CreateFontString(nil, "OVERLAY")
+            g:SetJustifyH("CENTER")
+            g:SetWordWrap(false)
+            holder.h3zGuild = g
+        end
+        if not name.h3zGuildHooks then
+            name.h3zGuildHooks = true
+            hooksecurefunc(name, "Hide", function() if holder.h3zGuild then holder.h3zGuild:Hide() end end)
+            hooksecurefunc(name, "Show", function()
+                if holder.h3zGuild and holder.h3zGuild.h3zWanted then holder.h3zGuild:Show() end
+            end)
+        end
+        g:ClearAllPoints()
+        g:SetPoint("TOP", name, "BOTTOM", 0, -1)
+        g:SetFont(FontPath(s.font), math.max(6, (s.nameSize or 11) - 2 + (tonumber(s.npcTitleSize) or 0)), "OUTLINE")
+        g:SetTextColor(0.72, 0.84, 1, 1)
+        g:SetText("<" .. guild .. ">")
+        g.h3zWanted = true
+        g:SetShown(name:IsShown())
+        np.h3zGuildFS = g
+        titleTags[unit] = np
+        return
+    else
+        if s.npcTitles == false then return end
+        local _
+        _, title = NPCInfo(unit)
+    end
     if not title then return end
     local fs = np.h3zTitle
     if not fs then
@@ -1583,7 +1985,7 @@ function NP.ShowTitleTag(np, unit)
         fs:SetPoint("TOP", np, "CENTER", 0, -6)
     end
     fs:SetFont(FontPath(s.font), math.max(6, (s.nameSize or 11) - 2 + (tonumber(s.npcTitleSize) or 0)), "OUTLINE")
-    fs:SetTextColor(0.92, 0.92, 0.92, 1)
+    if isPlayer then fs:SetTextColor(0.72, 0.84, 1, 1) else fs:SetTextColor(0.92, 0.92, 0.92, 1) end
     fs:SetText(title)
     fs:Show()
     titleTags[unit] = np
@@ -1593,6 +1995,7 @@ local function HideTitleTag(unit)
     if not np then return end
     titleTags[unit] = nil
     if np.h3zTitle then np.h3zTitle:Hide() end
+    if np.h3zGuildFS then np.h3zGuildFS.h3zWanted = nil np.h3zGuildFS:Hide() end
 end
 
 local function HideNameTag(unit)
@@ -1612,7 +2015,12 @@ local function OnRemoved(unit)
     local p = plates[unit]
     if not p then return end
     plates[unit] = nil
+    local nplate = p.namePlate
+    if nplate and nplate.UnitFrame and nplate.UnitFrame.h3zNPHiddenSet and not (nplate.IsForbidden and nplate:IsForbidden()) then
+        pcall(HideBlizzard, nplate.UnitFrame, false, false)
+    end
     if NP.OnPlateRemoved then pcall(NP.OnPlateRemoved, p) end
+    if NP.PlusRemove then pcall(NP.PlusRemove, p) end
     p.unit = nil
     p.cast:SetScript("OnUpdate", nil)
     HideCast(p)
@@ -1672,30 +2080,114 @@ local PREVIEW_CAST_TIME = 2.5
 -- sample debuff icons for the preview (same look as the real ones: dark border, count, timer)
 local PREVIEW_AURAS = { 136207, 132337, 136122 }
 
-local function PreviewHit(p, target, optKey, label)
+-- parts of the preview plate: click opens the setting, drag moves it (writes the X / Y keys)
+--   key = the setting the click jumps to, tab = the settings tab, mx / my = the keys a drag
+--   writes (sy -1: down makes the value bigger), scale = the frame whose size the part follows
+local PREVIEW_PARTS = {
+    { "name",       "nameSize",     "Name",                tab = "text",       mx = "nameX",       my = "nameGap",  scale = "border" },
+    { "hpText",     "showHealth",   "Health value",        tab = "text",       mx = "hpTextX",     my = "hpTextY",  scale = "border" },
+    { "pctText",    "showPercent",  "Health percent",      tab = "text",       mx = "pctTextX",    my = "pctTextY", scale = "border" },
+    { "pvAuras",    "auraSize",     "Debuff icons",        tab = "auras",      mx = "auraX",       my = "auraY" },
+    { "pvQuest",    "questMark",    "Quest marker",        tab = "indicators", mx = "questX",      my = "questY" },
+    { "pvPips",     "classPips",    "Class resource pips", tab = "indicators", mx = "pipX",        my = "pipY" },
+    { "castBorder", "castHeight",   "Cast bar",            tab = "castbar",    mx = "castOffsetX", my = "castGap",  sy = -1 },
+    { "castIcon",   "castIconSide", "Cast icon",           tab = "castbar",    mx = "castIconX",   my = "castIconY" },
+    { "arrowL",     "arrows",       "Target arrows",       tab = "indicators" },
+    { "arrowR",     "arrows",       "Target arrows",       tab = "indicators" },
+    { "border",     "width",        "Health bar (size)",   tab = "general" },
+}
+local PREVIEW_HOME = { nameGap = 3, castGap = 3, pipY = 2 }
+local PREVIEW_LIMIT = 200
+
+local function PreviewHit(p, target, part)
     local holder = p.fake:GetParent()
     local b = CreateFrame("Button", nil, holder)
     b:SetAllPoints(target)
-    b:SetFrameLevel(p:GetFrameLevel() + 30)
+    b:SetFrameLevel(p:GetFrameLevel() + (part[1] == "border" and 25 or 30))
+    b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b.hl = b:CreateTexture(nil, "OVERLAY")
     b.hl:SetColorTexture(0.2, 0.8, 1, 0.22)
     b.hl:SetAllPoints()
     b.hl:Hide()
-    b.optKey, b.label = optKey, label
+    b.part, b.target, b.plate = part, target, p
+    local function Owner() return holder:GetParent() end
     b:SetScript("OnEnter", function(self)
-        local f = holder:GetParent()
+        local f = Owner()
         if not (f and f.interactive) then return end
         self.hl:Show()
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(self.label)
-        GameTooltip:AddLine("Click to jump to this setting", 0.7, 0.7, 0.7)
+        GameTooltip:SetText(self.part[3], 1, 1, 1)
+        GameTooltip:AddLine("Click: open its settings", 0.8, 0.8, 0.8)
+        if self.part.mx and f.movable then
+            GameTooltip:AddLine("Drag: move it", 0.8, 0.8, 0.8)
+            GameTooltip:AddLine("Right-click: back to where it was by default", 0.8, 0.8, 0.8)
+        end
         GameTooltip:Show()
     end)
-    b:SetScript("OnLeave", function(self) self.hl:Hide(); GameTooltip:Hide() end)
-    b:SetScript("OnClick", function(self)
-        local f = holder:GetParent()
-        if f and f.interactive and f.onPick then f.onPick(self.optKey) end
+    b:SetScript("OnLeave", function(self)
+        if not self.dragging then self.hl:Hide() end
+        GameTooltip:Hide()
     end)
+    b:SetScript("OnMouseDown", function(self) self.wasDragged = nil end)
+    b:SetScript("OnClick", function(self, button)
+        local f = Owner()
+        if not (f and f.interactive) then return end
+        if self.wasDragged then self.wasDragged = nil return end
+        if button == "RightButton" then
+            local s = DB()
+            if not (s and self.part.mx and f.movable) then return end
+            s[self.part.mx] = PREVIEW_HOME[self.part.mx] or 0
+            s[self.part.my] = PREVIEW_HOME[self.part.my] or 0
+            f:Refresh()
+            if f.onMoved then f.onMoved(self.part[2], self.part.tab) end
+            return
+        end
+        if f.onPick then f.onPick(self.part[2], self.part.tab) end
+    end)
+    if part.mx then
+        b:RegisterForDrag("LeftButton")
+        b:SetScript("OnDragStart", function(self)
+            local f = Owner()
+            local s = DB()
+            if not (f and f.interactive and f.movable and s) then return end
+            self.dragging, self.wasDragged = true, true
+            f.dragging = true
+            local sf = self.part.scale == "border" and self.plate.border or self.plate
+            self.unit = (sf.GetEffectiveScale and sf:GetEffectiveScale()) or 1
+            if self.unit <= 0 then self.unit = 1 end
+            self.startX, self.startY = GetCursorPosition()
+            self.fromX = tonumber(s[self.part.mx]) or 0
+            self.fromY = tonumber(s[self.part.my]) or (PREVIEW_HOME[self.part.my] or 0)
+            local wait = 0
+            self:SetScript("OnUpdate", function(me, el)
+                wait = wait + el
+                if wait < 0.03 then return end
+                wait = 0
+                local x, y = GetCursorPosition()
+                local dx, dy = (x - me.startX) / me.unit, (y - me.startY) / me.unit
+                local nx = math.floor(me.fromX + dx + 0.5)
+                local ny = math.floor(me.fromY + dy * (me.part.sy or 1) + 0.5)
+                nx = math.max(-PREVIEW_LIMIT, math.min(PREVIEW_LIMIT, nx))
+                ny = math.max(-PREVIEW_LIMIT, math.min(PREVIEW_LIMIT, ny))
+                if s[me.part.mx] ~= nx or s[me.part.my] ~= ny then
+                    s[me.part.mx], s[me.part.my] = nx, ny
+                    f:Refresh()
+                end
+            end)
+        end)
+        b:SetScript("OnDragStop", function(self)
+            self:SetScript("OnUpdate", nil)
+            if not self.dragging then return end
+            self.dragging = nil
+            local f = Owner()
+            if f then
+                f.dragging = nil
+                f:Refresh()
+                if f.onMoved then f.onMoved(self.part[2], self.part.tab) end
+            end
+            if not self:IsMouseOver() then self.hl:Hide() end
+        end)
+    end
     return b
 end
 
@@ -1742,23 +2234,24 @@ local function PreviewPlate(holder, info)
     p.pvQuest:SetText("!")
     p.pvQuest:SetTextColor(1, 0.82, 0.1, 1)
 
-    -- click areas: every part of the plate jumps to its setting
+    -- class resource pips on the target (combo points and the like): 5, three of them lit
+    p.pvPips = CreateFrame("Frame", nil, p)
+    p.pvPips:SetFrameLevel(p:GetFrameLevel() + 12)
+    p.pvPips.pips = {}
+    for i = 1, 5 do
+        local t = CreateFrame("Frame", nil, p.pvPips)
+        t.edge = t:CreateTexture(nil, "BACKGROUND"); t.edge:SetAllPoints(); t.edge:SetColorTexture(0, 0, 0, 1)
+        t.fill = t:CreateTexture(nil, "ARTWORK"); t.fill:SetPoint("TOPLEFT", 1, -1); t.fill:SetPoint("BOTTOMRIGHT", -1, 1)
+        p.pvPips.pips[i] = t
+    end
+    p.pvPips:Hide()
+
+    -- click areas: every part of the plate jumps to its setting, the movable ones can be dragged
     p.hits = {}
-    for _, h in ipairs({
-        { "name", "nameSize", "Name" },
-        { "border", "height", "Health bar (width, height)" },
-        { "hpText", "textSize", "Health text" },
-        { "pctText", "showPercent", "Health percent" },
-        { "pvAuras", "auraSize", "Debuff icons" },
-        { "pvQuest", "questMark", "Quest mark" },
-        { "castBorder", "castHeight", "Cast bar" },
-        { "castIcon", "castIconSide", "Cast icon" },
-        { "arrowL", "arrows", "Target arrows" },
-        { "arrowR", "arrows", "Target arrows" },
-    }) do
-        local target = p[h[1]]
+    for _, part in ipairs(PREVIEW_PARTS) do
+        local target = p[part[1]]
         if target then
-            local ok, hit = pcall(PreviewHit, p, target, h[2], h[3])
+            local ok, hit = pcall(PreviewHit, p, target, part)
             if ok then p.hits[#p.hits + 1] = hit end
         end
     end
@@ -1790,9 +2283,36 @@ local function PreviewApply(p)
     local auraOn = s.auras ~= nil and s.auras ~= "off"
     p.pvAuras:ClearAllPoints()
     -- same spot as the live row: left edge of the bar, above the name, moved by the two position sliders
-    local nameH = (p.name:IsShown() and p.name.GetStringHeight and p.name:GetStringHeight()) or 12
-    if type(nameH) ~= "number" or nameH <= 0 or nameH > 60 then nameH = 12 end
-    p.pvAuras:SetPoint("BOTTOMLEFT", p.border, "TOPLEFT", tonumber(s.auraX) or 0, nameH + 6 + (tonumber(s.auraY) or 0))
+    -- the same lift as the live plates (from the settings, never measured)
+    local lift = p.name:IsShown() and ((tonumber(s.nameGap) or 3) + (tonumber(s.nameSize) or 11) + 5) or 4
+    -- the class resource pips, on the target only, in the same spot as on the live plate
+    local pipsOn = info.target and s.classPips ~= false
+    local pw, ph = math.max(3, tonumber(s.pipWidth) or 10), math.max(2, tonumber(s.pipHeight) or 5)
+    local where = s.pipAnchor or "name"
+    local px, py = tonumber(s.pipX) or 0, tonumber(s.pipY) or 2
+    p.pvPips:ClearAllPoints()
+    p.pvPips:SetSize(5 * pw + 4 * 2, ph)
+    if where == "below" then
+        p.pvPips:SetPoint("TOP", s.castbar and p.castBorder or p.border, "BOTTOM", px, -3 + (py - 2))
+    elseif where == "left" then
+        p.pvPips:SetPoint("RIGHT", p.border, "LEFT", -4 + px, py - 2)
+    elseif where == "right" then
+        p.pvPips:SetPoint("LEFT", p.border, "RIGHT", 4 + px, py - 2)
+    else
+        local base = p.name:IsShown() and ((tonumber(s.nameGap) or 3) + (tonumber(s.nameSize) or 11) + 3) or 4
+        p.pvPips:SetPoint("BOTTOM", p.border, "TOP", px, base + py)
+    end
+    local cc = (s.colors and s.colors.pips) or (NP.DEFAULT_COLORS and NP.DEFAULT_COLORS.pips) or { 1, 0.96, 0.41, 1 }
+    for i, t in ipairs(p.pvPips.pips) do
+        t:ClearAllPoints()
+        t:SetSize(pw, ph)
+        t:SetPoint("LEFT", p.pvPips, "LEFT", (i - 1) * (pw + 2), 0)
+        if i <= 3 then t.fill:SetColorTexture(cc[1], cc[2], cc[3], 1) else t.fill:SetColorTexture(0.15, 0.15, 0.17, 0.9) end
+    end
+    p.pvPips:SetShown(pipsOn and true or false)
+    -- above the name the debuff row moves up for the pips, as on the live plate
+    if pipsOn and where == "name" then lift = lift + ph + 3 + math.max(0, py) end
+    p.pvAuras:SetPoint("BOTTOMLEFT", p.border, "TOPLEFT", tonumber(s.auraX) or 0, lift + (tonumber(s.auraY) or 0))
     p.pvAuras:SetSize(math.max(1, nAura * (size + 2)), size)
     p.pvAuras:SetShown(auraOn)
     for i, ic in ipairs(p.pvAuras.icons) do
@@ -1825,14 +2345,28 @@ local function PreviewApply(p)
         p.castBorder:Hide()
         p.castIcon:Hide()
     end
+    -- a click area only where its part is shown
+    for _, hit in ipairs(p.hits or {}) do
+        local t = hit.target
+        local shown = t and t:IsShown() and (not t.GetAlpha or t:GetAlpha() > 0.05)
+        if t == p.hpText then shown = s.showHealth and true or false end
+        if t == p.pctText then shown = s.showPercent and true or false end
+        if t == p.arrowL or t == p.arrowR then shown = p.isTarget and s.arrows and true or false end
+        if not hit.dragging then hit:SetShown(shown and true or false) end
+    end
 end
 
 function NP.CreatePreview(parent, opts)
     local f = CreateFrame("Frame", nil, parent)
     f:SetHeight((opts and opts.height) or 150)
     f.interactive = opts and opts.interactive or false
+    f.movable = opts and opts.movable or false
+    f.maxScale = (opts and opts.maxScale) or 1
+    f.embedded = opts and opts.embedded or false
     local Round = ns.Round
-    if Round and Round.Panel then
+    if f.embedded then
+        -- inside the settings page's own preview panel: no panel of its own
+    elseif Round and Round.Panel then
         f.bg = Round.Panel(f, 8)
         f.bg:SetAllPoints(f)
         f.bg:SetFrameLevel(f:GetFrameLevel())
@@ -1850,12 +2384,14 @@ function NP.CreatePreview(parent, opts)
     f.title:SetPoint("TOPLEFT", f, "TOPLEFT", 10, -7)
     f.title:SetTextColor(0.75, 0.78, 0.82, 1)
     f.title:SetText("Live Preview")
+    if f.embedded then f.title:SetText("") end
     if f.interactive then
         f.hint = f:CreateFontString(nil, "OVERLAY")
         f.hint:SetFont(FontPath("global"), 10, "OUTLINE")
         f.hint:SetPoint("TOPRIGHT", f, "TOPRIGHT", -10, -8)
         f.hint:SetTextColor(0.55, 0.75, 0.9, 1)
-        f.hint:SetText("Click any part of a plate to jump to its setting")
+        f.hint:SetText(f.movable and "Click a part to open its settings  -  drag it to move it  -  right-click: back to default"
+            or "Click any part of a plate to jump to its setting")
     end
 
     -- the plates sit in a holder that is scaled down when they don't fit
@@ -1867,7 +2403,9 @@ function NP.CreatePreview(parent, opts)
     function f:Refresh()
         local s = DB()
         if not s then return end
-        if s.enabled and not OtherPlateAddon() then
+        if self.embedded then
+            self.title:SetText((s.enabled and not OtherPlateAddon() and not V2Picked()) and "" or "|cff888888H3z0 Nameplates are switched off|r")
+        elseif s.enabled and not OtherPlateAddon() and not V2Picked() then
             self.title:SetText("Live Preview")
         else
             self.title:SetText("Live Preview  |cff888888(H3z0 Nameplates are switched off)|r")
@@ -1880,10 +2418,14 @@ function NP.CreatePreview(parent, opts)
         local need = s.width * sc + (s.height + 4) * 4 + 20
         local castW = tonumber(s.castWidth) or 0
         if castW > 0 then need = math.max(need, castW + s.castHeight + 30) end
-        local scale = math.min(1, colW / need)
+        local scale = math.min(self.maxScale or 1, colW / need)
         local auraH = (s.auras ~= nil and s.auras ~= "off") and ((tonumber(s.auraSize) or 18) + 4) or 0
         local tall = s.nameSize + 6 + auraH + s.height * sc + (s.castbar and (s.castHeight + 6) or 0)
         scale = math.min(scale, (self:GetHeight() - 32) / tall)
+        -- while a part is dragged the size stays put (no growing or shrinking under the mouse)
+        if self.dragging and self.dragScale then scale = self.dragScale end
+        if scale <= 0 then scale = 0.1 end
+        self.dragScale = scale
         self.holder:SetScale(scale)
         self.holder:ClearAllPoints()
         self.holder:SetPoint("TOPLEFT", self, "TOPLEFT", 0, -18)
@@ -1946,11 +2488,96 @@ local UNIT_EVENTS = {
     UNIT_SPELLCAST_NOT_INTERRUPTIBLE = function(p) UpdateCast(p) end,
 }
 
+-- a copy of the game's own name that zooms out of it (Midnight names-only plates: the game's plate
+-- itself can't be resized by an addon)
+local function GhostZoom(np, peak)
+    local uf = np.UnitFrame
+    local name = uf and (uf.name or uf.Name)
+    if not (name and name.GetObjectType and name:GetObjectType() == "FontString" and name:IsVisible()) then return end
+    local text = name:GetText()
+    if text == nil or S(text) or text == "" then return end
+    local w, h = name:GetStringWidth(), name:GetStringHeight()
+    if S(w) or S(h) then return end
+    local g = np.h3zZoomGhost
+    if not g then
+        g = CreateFrame("Frame", nil, np)
+        g:EnableMouse(false)
+        g.text = g:CreateFontString(nil, "OVERLAY")
+        g.text:SetAllPoints()
+        g.text:SetJustifyH("CENTER")
+        g.text:SetWordWrap(false)
+        g:SetScript("OnUpdate", function(self, el)
+            self.t = (self.t or 0) + el
+            local p = math.min(1, self.t / 0.45)
+            pcall(self.SetScale, self, 1 + (self.peak - 1) * 1.8 * (1 - (1 - p) ^ 2))
+            self:SetAlpha(0.9 * (1 - p))
+            if p >= 1 then self:Hide() end
+        end)
+        np.h3zZoomGhost = g
+    end
+    local font, size, flags = name:GetFont()
+    if font then pcall(g.text.SetFont, g.text, font, size or 12, flags or "") end
+    local r, gg, b = name:GetTextColor()
+    if r and not S(r) then g.text:SetTextColor(r, gg, b, 1) else g.text:SetTextColor(1, 1, 1, 1) end
+    g.text:SetText(text)
+    g:SetSize(math.max(10, (w or 60) + 4), math.max(8, (h or 12) + 2))
+    g:ClearAllPoints()
+    g:SetPoint("CENTER", name, "CENTER", 0, 0)
+    g:SetFrameLevel((uf:GetFrameLevel() or 1) + 5)
+    g:SetScale(1)
+    g.t, g.peak = 0, peak
+    g:Show()
+end
+
+local function RefreshZoom()
+    for unit, np in pairs(nameTags) do
+        local tag = np.h3zNameTag
+        if tag and tag:IsShown() then ApplyTagZoom(np, tag, unit, false) end
+    end
+    for _, p in pairs(plates) do pcall(UpdateTarget, p) end
+end
+
+local zoomToken = 0
+local function OnTargetForZoom()
+    local s = DB()
+    local was = zoomOn
+    zoomOn = false
+    if s.clickZoom ~= false and UnitExists("target") then
+        local clicked = (GetTime() - lastMouseDown) < 0.75
+            or (IsMouseButtonDown and (IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton")))
+            or Bool(UnitIsUnit("mouseover", "target"))
+        local enemy = Bool(UnitCanAttack("player", "target"))
+        if clicked and (not enemy or s.clickZoomEnemies) then zoomOn = true end
+    end
+    if not zoomOn and not was then return end
+    zoomToken = zoomToken + 1
+    local token = zoomToken
+    RefreshZoom()
+    if zoomOn then
+        -- the game's own names-only plate (Midnight): a zooming copy of its name
+        local np = C_NamePlate.GetNamePlateForUnit("target")
+        if np and not (np.IsForbidden and np:IsForbidden()) then
+            local p = pool[np]
+            local ours = (p and p.unit and p:IsShown()) or (np.h3zNameTag and np.h3zNameTag:IsShown())
+            if not ours then GhostZoom(np, ZoomPeak()) end
+        end
+        -- Stay Zoomed off: a short pop, then back to the usual size
+        if s.clickZoomStay == false then
+            C_Timer.After(0.2, function()
+                if zoomToken ~= token then return end
+                zoomOn = false
+                RefreshZoom()
+            end)
+        end
+    end
+end
+NP.OnTargetForZoom = OnTargetForZoom
+
 local ev = CreateFrame("Frame")
 for e in pairs(UNIT_EVENTS) do pcall(ev.RegisterEvent, ev, e) end
 for _, e in ipairs({ "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED",
     "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_FOCUS_CHANGED",
-    "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "QUEST_POI_UPDATE" }) do
+    "QUEST_LOG_UPDATE", "UNIT_QUEST_LOG_CHANGED", "QUEST_POI_UPDATE", "RAID_TARGET_UPDATE" }) do
     pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, event, unit, ...)
@@ -1961,6 +2588,9 @@ ev:SetScript("OnEvent", function(_, event, unit, ...)
     elseif event == "PLAYER_TARGET_CHANGED" then
         local tp = C_NamePlate.GetNamePlateForUnit("target") or false
         for _, p in pairs(plates) do pcall(UpdateTarget, p, tp) end
+        pcall(OnTargetForZoom)
+    elseif event == "RAID_TARGET_UPDATE" then
+        for _, p in pairs(plates) do pcall(UpdateColor, p) end
     elseif event == "PLAYER_FOCUS_CHANGED" then
         for _, p in pairs(plates) do pcall(UpdateTarget, p) end
     elseif event == "QUEST_LOG_UPDATE" or event == "UNIT_QUEST_LOG_CHANGED" or event == "QUEST_POI_UPDATE" then
@@ -1988,7 +2618,10 @@ local function RecolorCasts()
             pcall(p.cast.SetStatusBarColor, p.cast, InterruptColor(p.castChannel))
         end
     end
+    if NP.PlusInterruptChanged then pcall(NP.PlusInterruptChanged) end
 end
+-- your interrupt and whether it is ready (for the kick marker)
+function NP.GetInterrupt() return myInterrupt, interruptReady end
 
 local intWatch = CreateFrame("Frame")
 intWatch:Hide()
@@ -2056,6 +2689,14 @@ local function ApplyInstanceFriendly()
     instPending = false
     local s = DB()
     if not s then return end
+    if NP.Standby() then
+        if instSaved then
+            for name, v in pairs(instSaved) do SetCV(name, v) end
+            instSaved = nil
+        end
+        s.instSaved = nil
+        return
+    end
     groupContentCache = nil
     local inside = InGroupContent()
     local mythic = inside and InMythicDungeon()
@@ -2133,6 +2774,7 @@ end
 function NP.ApplyStacking()
     local s = DB()
     if not (s and s.stackManaged) then return end
+    if NP.Standby() then return end
     if InCombatLockdown() then stackPending = true return end
     stackPending = false
     if GetCV(STACK_CVARS.motion) ~= nil then SetCV(STACK_CVARS.motion, (s.stackMode == "overlap") and "0" or "1") end

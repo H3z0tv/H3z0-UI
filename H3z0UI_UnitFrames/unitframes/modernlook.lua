@@ -438,6 +438,17 @@ function ML.ApplyUnit(key)
     local s = DB()
     if not (frame and s) then return end
     local on = s.enabled
+    -- Modern v4 (Slab) frames draw their own cut-corner edge: no square shadow, sheen, glow or round corners
+    local slab = false
+    do
+        local FS4 = ns.FrameStyle
+        local fs4 = FS4 and FS4.GetSettings and FS4.GetSettings()
+        if fs4 and fs4.enabled and fs4.style == "roundv4" and frame.h3zStyled
+            and (key == "player" or key == "target" or key == "focus") then
+            slab = true
+            on = false
+        end
+    end
     Shadow(frame, ShapeOf(frame), on and s.shadow)
     Sheen(frame.healthBar, on and s.sheen)
     Sheen(frame.powerBar, on and s.sheen)
@@ -454,7 +465,7 @@ function ML.ApplyUnit(key)
     -- rounded corners (not on v2 frames: they have their own round end; not on v3 frames: slim flat bars)
     local v3 = fs and fs.enabled and fs.style == "roundv3" and frame.h3zStyled
         and (key == "player" or key == "target" or key == "focus")
-    local round = ns.Round and ns.Round.Enabled() and not v2 and not v3
+    local round = ns.Round and ns.Round.Enabled() and not v2 and not v3 and not slab
     pcall(RoundFrame, frame, FrameBars(frame), round and true or false)
 end
 

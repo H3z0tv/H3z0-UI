@@ -6,9 +6,52 @@ ns.H3z0UI_BagsTile = V2Bags
 local SEARCH_TAB_INDEX = 19
 local SEARCH_TAB_NAME = ns.L["Bags"]
 
+local function IsModern()
+    local core = ns.Addon
+    local p = core and core.db and core.db.profile
+    local b = p and p.bags
+    return not b or (b.version or "modern") == "modern"
+end
+
+local function ModernPage(index, id, name, providerPage, sections)
+    return {
+        id = id,
+        name = name,
+        featureId = "bags",
+        renderOptions = { providerPage = providerPage },
+        searchSections = sections,
+        navRoutes = {},
+        searchContext = {
+            tabIndex = SEARCH_TAB_INDEX,
+            tabName = SEARCH_TAB_NAME,
+            subTabIndex = 1,
+            subTabName = ns.L["Bags"],
+            tileId = "bags",
+            subPageIndex = index,
+        },
+    }
+end
+
 function V2Bags.Register(frame)
     local Opts = ns.H3z0UI_Options
     if not Opts or type(Opts.RegisterFeatureTile) ~= "function" then
+        return
+    end
+
+    -- the Modern bags (the default) have their own tabs; the Legacy tabs show only with the Legacy version
+    if IsModern() then
+        Opts.RegisterFeatureTile(frame, {
+            id = "bags",
+            icon = "B",
+            name = ns.L["Bags"],
+            moduleFeatureId = "moduleAddon_H3z0UI_Bags",
+            subPages = {
+                ModernPage(1, "bags_general", ns.L["General"], "general", { ns.L["General"], "Modern Bags" }),
+                ModernPage(2, "bags_layout", "Layout", "m_layout", { "Layout" }),
+                ModernPage(3, "bags_sections", "Sections", "m_sections", { "Sections Shown", "Search" }),
+                ModernPage(4, "bags_look", "Look", "m_look", { "Look" }),
+            },
+        })
         return
     end
 
@@ -17,6 +60,7 @@ function V2Bags.Register(frame)
         icon = "B",
         name = ns.L["Bags"],
         moduleFeatureId = "moduleAddon_H3z0UI_Bags",
+        preview = ns.H3z0UI_MockPreviews and ns.H3z0UI_MockPreviews.Bags,
         subPages = {
             {
                 id = "bags_general",
